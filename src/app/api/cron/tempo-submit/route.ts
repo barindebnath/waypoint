@@ -16,6 +16,7 @@ interface UserRunSummary {
   status?: string | null;
   reviewer?: string;
   reviewerCount?: number;
+  waypoint?: { weekId: string; status: string };
   error?: string;
 }
 
