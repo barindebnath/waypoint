@@ -249,6 +249,8 @@ The `submit` job in `.github/workflows/autotempo.yml` calls `GET /api/cron/tempo
 2. Each user saves the **Tempo API Token** and **Jira Account ID** in **Settings**. The route uses these values, and no GitHub secret holds them.
 3. Each user turns on **Submit my Tempo timesheet every Friday** in **Settings**. A user can add a **Reviewer Account ID**. If it is empty, the route reads the reviewers from Tempo (`GET /4/timesheet-approvals/user/{accountId}/reviewers`) and uses the first one. If Tempo lists none, the route sends no reviewer.
 
+After Tempo accepts the submit, the route also marks the matching Waypoint week as submitted, the same as `POST /api/v1/timesheet/{weekId}/submit`. The answer shows `waypoint.status`: `submitted`, `already_submitted`, or `not_ready` (a day is not checked in Waypoint, so the week stays open). A problem in this step does not fail the run, because Tempo already holds the submit.
+
 If the AutoTempo job fails for any user, the `submit` job does not run for anyone. So a week with a failed fill is never submitted.
 
 The week is the one that holds the most recent Friday. A call to the route on Saturday to Thursday returns the same week, so no call submits a week whose Friday has not come.

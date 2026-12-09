@@ -1,7 +1,8 @@
 import { DateTime } from "luxon";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db, schema } from "./db";
 import { EngineError } from "./engine";
+import { submitWeek, weekIdFor } from "./timesheet";
 
 const TEMPO_BASE_URL = "https://api.tempo.io/4";
 
@@ -14,6 +15,40 @@ export interface TempoSubmitResult {
   reviewer: "settings" | "tempo" | "none";
   /** Number of reviewers that Tempo listed, when the list was read */
   reviewerCount?: number;
+  /**
+   * The matching Waypoint week, marked as submitted after Tempo accepted the submit.
+   * "not_ready" means that a day of the week is not checked in Waypoint, so the week stays open.
+   */
+  waypoint?: { weekId: string; status: "submitted" | "already_submitted" | "not_ready" };
+}
+
+/**
+ * Mark the Waypoint week as submitted, the same as POST /api/v1/timesheet/{weekId}/submit.
+ * Waypoint weeks are ISO weeks (Monday to Sunday), and the Tempo week runs Sunday to Saturday.
+ * Both hold the same five working days, so the ISO week of the Friday is the matching week.
+ * This runs after Tempo accepted the submit, so a problem here must not fail the run.
+ */
+async function markWaypointWeekSubmitted(
+  userId: string,
+  tempoFrom: string,
+  tz: string,
+): Promise<NonNullable<TempoSubmitResult["waypoint"]>> {
+  const weekId = weekIdFor(DateTime.fromISO(tempoFrom, { zone: tz }).plus({ days: 5 }));
+
+  const [row] = await db
+    .select({ submit: schema.timesheetWeek.submit })
+    .from(schema.timesheetWeek)
+    .where(and(eq(schema.timesheetWeek.userId, userId), eq(schema.timesheetWeek.weekId, weekId)));
+  if (row?.submit.status === "submitted") return { weekId, status: "already_submitted" };
+
+  try {
+    await submitWeek(userId, weekId, tz);
+    return { weekId, status: "submitted" };
+  } catch (err) {
+    // For example "No timesheet entries" or "All five days must be checked". The week stays open.
+    console.error(`Could not mark Waypoint week ${weekId} as submitted for user ${userId}:`, err instanceof Error ? err.message : err);
+    return { weekId, status: "not_ready" };
+  }
 }
 
 /**
@@ -56,6 +91,7 @@ export function latestTempoWeek(now: DateTime): { from: string; to: string } {
  * Submit the Tempo timesheet for the current week once its Friday has come (see `latestTempoWeek`), with the credentials the user saved in Settings.
  * Tempo reference: POST /4/timesheet-approvals/user/{accountId}/submit (https://apidocs.tempo.io/v4/).
  * The reviewer is the one saved in Settings. If none is saved, it is the first reviewer that Tempo lists.
+ * After Tempo accepts the submit, the matching Waypoint week is marked as submitted too.
  * With `dryRun`, the function finds the week and the reviewer but does not submit.
  */
 export async function submitLastWeekToTempo(userId: string, dryRun = false): Promise<TempoSubmitResult> {
@@ -113,5 +149,6 @@ export async function submitLastWeekToTempo(userId: string, dryRun = false): Pro
 
   const data = (await res.json().catch(() => null)) as { status?: { key?: unknown } } | null;
   const status = typeof data?.status?.key === "string" ? data.status.key : null;
-  return { from, to, status, reviewer, reviewerCount };
+  const waypoint = await markWaypointWeekSubmitted(userId, from, settings.timezone);
+  return { from, to, status, reviewer, reviewerCount, waypoint };
 }
