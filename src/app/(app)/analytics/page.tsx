@@ -4,7 +4,9 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { CompletedCards } from "@/components/completed-cards";
 import Link from "next/link";
-import { api, type AnalyticsData, type AnalyticsOrigin } from "@/lib/client-api";
+import { api, type AnalyticsData, type AnalyticsTagFilter, type AnalyticsTagKey } from "@/lib/client-api";
+import { CHIP_TONE_CLASS, TAG_STYLE } from "@/components/chip";
+import { ROW_TAGS, type RowTag } from "@/lib/tags";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { PageHeader } from "@/components/ui";
 import {
@@ -21,12 +23,18 @@ import {
   CopyIcon,
 } from "@/components/icons";
 
-/* Palette definitions matching Waypoint design system tokens */
-const SERIES = {
-  support_bug: { label: "Support · Bug", color: "var(--support)" },
-  support_task: { label: "Support · Task", color: "var(--done)" },
-  product: { label: "Product Feature", color: "var(--product)" },
-} as const;
+/*
+ * One series per tag, plus the cards with no tag. The colours match the tag pills.
+ * Tags overlap: a card with two tags counts in both series.
+ */
+const SERIES: Record<AnalyticsTagKey, { label: string; color: string }> = {
+  feature: { label: TAG_STYLE.feature.label, color: TAG_STYLE.feature.color },
+  support: { label: TAG_STYLE.support.label, color: TAG_STYLE.support.color },
+  bau: { label: TAG_STYLE.bau.label, color: TAG_STYLE.bau.color },
+  untagged: { label: "Untagged", color: "var(--faint)" },
+};
+
+const SERIES_KEYS: AnalyticsTagKey[] = [...ROW_TAGS, "untagged"];
 
 const STAGE_PALETTE = [
   "var(--accent)",
@@ -69,42 +77,45 @@ const PRESETS = [
   { label: "90d", days: 89 },
 ];
 
-const ORIGIN_FILTERS: { key: AnalyticsOrigin; label: string }[] = [
+const TAG_FILTERS: { key: AnalyticsTagFilter; label: string }[] = [
   { key: "all", label: "All Work" },
-  { key: "support_bug", label: "Support Bugs" },
-  { key: "support_task", label: "Support Tasks" },
-  { key: "product", label: "Product Features" },
+  ...SERIES_KEYS.map((k) => ({ key: k, label: SERIES[k].label })),
 ];
 
-function OriginPill({
-  origin,
-  subType,
-}: {
-  origin: "support" | "product";
-  subType?: "bug" | "task" | null;
-}) {
-  if (origin === "product") {
+/** Literal class names, so Tailwind keeps them. */
+const TAG_PILL_CLASS: Record<RowTag, { pill: string; dot: string }> = {
+  feature: { pill: "border-product/30 bg-product/15 text-product", dot: "bg-product" },
+  support: { pill: "border-support/30 bg-support/15 text-support", dot: "bg-support" },
+  bau: { pill: "border-support-light/30 bg-support-light/15 text-support-light", dot: "bg-support-light" },
+};
+
+function TagPills({ tags }: { tags: RowTag[] }) {
+  if (tags.length === 0) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-product/30 bg-product/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-product">
-        <span className="h-1.5 w-1.5 rounded-full bg-product" />
-        Product
-      </span>
-    );
-  }
-  if (subType === "task") {
-    return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-done/30 bg-done-soft px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-done">
-        <span className="h-1.5 w-1.5 rounded-full bg-done" />
-        Support · Task
+      <span className="inline-flex items-center rounded-full border border-edge bg-surface-3 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-ink-faint">
+        Untagged
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-support/30 bg-support/15 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-support">
-      <span className="h-1.5 w-1.5 rounded-full bg-support" />
-      Support · Bug
+    <span className="inline-flex flex-wrap gap-1">
+      {tags.map((t) => (
+        <span
+          key={t}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[10.5px] font-semibold ${TAG_PILL_CLASS[t].pill}`}
+        >
+          <span className={`h-1.5 w-1.5 rounded-full ${TAG_PILL_CLASS[t].dot}`} />
+          {TAG_STYLE[t].label}
+        </span>
+      ))}
     </span>
   );
+}
+
+/** "3 Feature · 1 BAU": the non-zero tag counts of the breakdown. */
+function breakdownSummary(data: AnalyticsData): string {
+  const parts = SERIES_KEYS.filter((k) => data.breakdown[k] > 0).map((k) => `${data.breakdown[k]} ${SERIES[k].label}`);
+  return parts.length > 0 ? parts.join(" · ") : "none";
 }
 
 function generateStandupDigest(data: AnalyticsData): string {
@@ -133,19 +144,12 @@ function generateStandupDigest(data: AnalyticsData): string {
       ? `${data.discipline.looseEndsCount} active (${looseEndsDisplay})`
       : "0 active (clean)";
 
-  const filterLabel =
-    data.filter.origin === "support_bug"
-      ? " · Support Bugs"
-      : data.filter.origin === "support_task"
-        ? " · Support Tasks"
-        : data.filter.origin === "product"
-          ? " · Product Features"
-          : "";
+  const filterLabel = data.filter.tag === "all" ? "" : ` · ${SERIES[data.filter.tag].label}`;
 
   return [
     `### 🧭 Waypoint Flow Intelligence Digest (${data.range.from} → ${data.range.to}${filterLabel})`,
     `- **Cards Shipped:** ${data.velocity.completed}${deltaVelocityText}`,
-    `  - Breakdown: ${data.breakdown.support_bug} Bugs · ${data.breakdown.support_task} Tasks · ${data.breakdown.product} Features`,
+    `  - Breakdown by tag: ${breakdownSummary(data)}`,
     `- **Mean Lead Time:** ${data.leadTime.avgDays !== null ? `${data.leadTime.avgDays}d (median ${data.leadTime.medianDays}d)` : "N/A"}${deltaLeadTimeText}`,
     `- **Active In-Flight WIP:** ${data.wip.total} cards (${data.wip.stalledCount} stalled ≥ 7d)`,
     `- **Active Bottleneck:** ${bottleneck ? `${bottleneck.label} (${bottleneck.avgDays}d avg · ${bottleneck.percentage}% of cycle time)` : "None identified"}`,
@@ -157,13 +161,13 @@ export default function AnalyticsPage() {
   const [from, setFrom] = useState(isoDaysAgo(29));
   const [to, setTo] = useState(isoDaysAgo(0));
   const [preset, setPreset] = useState("30d");
-  const [origin, setOrigin] = useState<AnalyticsOrigin>("all");
+  const [tag, setTag] = useState<AnalyticsTagFilter>("all");
   const [copied, setCopied] = useState(false);
   const [showDatePicker, setShowDatePicker] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["analytics", from, to, origin],
-    queryFn: () => api.analytics(from, to, origin),
+    queryKey: ["analytics", from, to, tag],
+    queryFn: () => api.analytics(from, to, tag),
   });
 
   const maxCount = Math.max(1, ...(data?.throughput.map((t) => t.count) ?? [1]));
@@ -273,25 +277,23 @@ export default function AnalyticsPage() {
         }
       />
 
-      {/* Work type filter */}
+      {/* Tag filter */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-4 sm:px-6">
-        <div role="group" aria-label="Filter by work type" className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surface p-1">
-          {ORIGIN_FILTERS.map((f) => {
-            const active = origin === f.key;
+        <div role="group" aria-label="Filter by tag" className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surface p-1">
+          {TAG_FILTERS.map((f) => {
+            const active = tag === f.key;
             const activeTone =
-              f.key === "support_bug"
-                ? "bg-chip-yellow text-chip-ink"
-                : f.key === "support_task"
-                  ? "bg-chip-mint text-chip-ink"
-                  : f.key === "product"
-                    ? "bg-chip-lilac text-chip-ink"
-                    : "bg-accent text-accent-ink";
+              f.key === "all"
+                ? "bg-accent text-accent-ink"
+                : f.key === "untagged"
+                  ? "bg-surface-3 text-ink"
+                  : CHIP_TONE_CLASS[TAG_STYLE[f.key].tone];
             return (
               <button
                 key={f.key}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setOrigin(f.key)}
+                onClick={() => setTag(f.key)}
                 className={`h-9 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-medium transition-colors ${
                   active ? activeTone : "text-ink-muted hover:bg-surface-2 hover:text-ink"
                 }`}
@@ -358,7 +360,7 @@ export default function AnalyticsPage() {
               <div className="mt-4 border-t border-edge/60 pt-2.5 font-mono text-[11px] text-ink-muted flex items-center justify-between">
                 <span>Completed in range</span>
                 <span className="tabular-nums">
-                  {data.breakdown.support_bug}B · {data.breakdown.support_task}T · {data.breakdown.product}P
+                  {breakdownSummary(data)}
                 </span>
               </div>
             </section>
@@ -604,14 +606,14 @@ export default function AnalyticsPage() {
               )}
             </section>
 
-            {/* Completions by Origin Breakdown (1 col) */}
+            {/* Completions by Tag Breakdown (1 col) */}
             <section className="rounded-xl border border-edge bg-surface p-5 shadow-card space-y-4">
               <div className="border-b border-edge/60 pb-3">
                 <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-ink-faint">
-                  Completions by Origin
+                  Completions by Tag
                 </h2>
                 <p className="text-xs text-ink-muted mt-0.5">
-                  Breakdown across support tasks, bugs &amp; features
+                  A card with two tags counts under both
                 </p>
               </div>
 
@@ -621,7 +623,7 @@ export default function AnalyticsPage() {
                 </p>
               ) : (
                 <ul className="flex flex-col gap-3.5">
-                  {(Object.keys(SERIES) as (keyof typeof SERIES)[]).map((k) => {
+                  {SERIES_KEYS.map((k) => {
                     const v = data.breakdown[k];
                     const pct = breakdownTotal > 0 ? Math.round((v / breakdownTotal) * 100) : 0;
                     return (
@@ -660,23 +662,17 @@ export default function AnalyticsPage() {
                     Cards Completed per {data.range.bucket.toUpperCase()}
                   </h2>
                   <p className="text-xs text-ink-muted mt-0.5">
-                    Stacked completion throughput categorised by work stream
+                    Stacked completion throughput by tag
                   </p>
                 </div>
                 {/* Legend */}
-                <div className="flex items-center gap-3 font-mono text-[11px] text-ink-muted self-start sm:self-auto">
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-xs" style={{ background: "var(--support)" }} />
-                    Bugs
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-xs" style={{ background: "var(--done)" }} />
-                    Tasks
-                  </span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-xs" style={{ background: "var(--product)" }} />
-                    Features
-                  </span>
+                <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted self-start sm:self-auto">
+                  {SERIES_KEYS.map((k) => (
+                    <span key={k} className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-xs" style={{ background: SERIES[k].color }} />
+                      {SERIES[k].label}
+                    </span>
+                  ))}
                 </div>
               </div>
 
@@ -691,9 +687,8 @@ export default function AnalyticsPage() {
                     t.count > 0 ? 5 : 2,
                     (t.count / maxCount) * 100
                   );
-                  const bugPct = t.count > 0 ? (t.supportBugCount / t.count) * 100 : 0;
-                  const taskPct = t.count > 0 ? (t.supportTaskCount / t.count) * 100 : 0;
-                  const prodPct = t.count > 0 ? (t.productCount / t.count) * 100 : 0;
+                  // Tags overlap, so the segments split the bar by their share of all tag counts.
+                  const tagSum = SERIES_KEYS.reduce((sum, k) => sum + t.byTag[k], 0);
 
                   return (
                     <div
@@ -705,30 +700,15 @@ export default function AnalyticsPage() {
                           className="w-full flex flex-col justify-end overflow-hidden rounded-t-[3px] transition-all group-hover:brightness-110"
                           style={{ height: `${barHeightPct}%` }}
                         >
-                          {t.productCount > 0 && (
+                          {SERIES_KEYS.filter((k) => t.byTag[k] > 0).map((k) => (
                             <div
+                              key={k}
                               style={{
-                                height: `${prodPct}%`,
-                                background: "var(--product)",
+                                height: `${tagSum > 0 ? (t.byTag[k] / tagSum) * 100 : 0}%`,
+                                background: SERIES[k].color,
                               }}
                             />
-                          )}
-                          {t.supportTaskCount > 0 && (
-                            <div
-                              style={{
-                                height: `${taskPct}%`,
-                                background: "var(--done)",
-                              }}
-                            />
-                          )}
-                          {t.supportBugCount > 0 && (
-                            <div
-                              style={{
-                                height: `${bugPct}%`,
-                                background: "var(--support)",
-                              }}
-                            />
-                          )}
+                          ))}
                         </div>
                       ) : (
                         <div
@@ -745,11 +725,14 @@ export default function AnalyticsPage() {
                         </div>
                         {t.count > 0 && (
                           <div className="flex items-center gap-2 text-[10.5px] font-mono">
-                            <span className="text-support">{t.supportBugCount} Bug</span>
-                            <span>·</span>
-                            <span className="text-done">{t.supportTaskCount} Task</span>
-                            <span>·</span>
-                            <span className="text-product">{t.productCount} Feat</span>
+                            {SERIES_KEYS.filter((k) => t.byTag[k] > 0).map((k, i) => (
+                              <span key={k} className="flex items-center gap-2">
+                                {i > 0 && <span>·</span>}
+                                <span style={{ color: SERIES[k].color }}>
+                                  {t.byTag[k]} {SERIES[k].label}
+                                </span>
+                              </span>
+                            ))}
                           </div>
                         )}
                       </div>
@@ -778,9 +761,11 @@ export default function AnalyticsPage() {
                       <tr className="border-b border-edge text-[10.5px] font-mono uppercase text-ink-faint">
                         <th className="pb-2 pr-4 font-normal">Interval ({data.range.bucket})</th>
                         <th className="pb-2 pr-4 font-normal">Total</th>
-                        <th className="pb-2 pr-4 font-normal text-support">Support Bug</th>
-                        <th className="pb-2 pr-4 font-normal text-done">Support Task</th>
-                        <th className="pb-2 font-normal text-product">Product Feature</th>
+                        {SERIES_KEYS.map((k) => (
+                          <th key={k} className="pb-2 pr-4 font-normal" style={{ color: SERIES[k].color }}>
+                            {SERIES[k].label}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-edge/40">
@@ -790,9 +775,11 @@ export default function AnalyticsPage() {
                           <tr key={t.bucket} className="hover:bg-surface-2">
                             <td className="py-2 pr-4 font-mono text-ink">{t.bucket}</td>
                             <td className="py-2 pr-4 font-semibold tabular-nums text-ink">{t.count}</td>
-                            <td className="py-2 pr-4 tabular-nums text-support font-mono">{t.supportBugCount}</td>
-                            <td className="py-2 pr-4 tabular-nums text-done font-mono">{t.supportTaskCount}</td>
-                            <td className="py-2 tabular-nums text-product font-mono">{t.productCount}</td>
+                            {SERIES_KEYS.map((k) => (
+                              <td key={k} className="py-2 pr-4 tabular-nums font-mono" style={{ color: SERIES[k].color }}>
+                                {t.byTag[k]}
+                              </td>
+                            ))}
                           </tr>
                         ))}
                     </tbody>
@@ -832,7 +819,7 @@ export default function AnalyticsPage() {
                     <thead>
                       <tr className="border-b border-edge text-[10.5px] font-semibold uppercase tracking-wider text-ink-faint">
                         <th className="pb-2.5 font-medium">Card Ref</th>
-                        <th className="pb-2.5 font-medium">Type</th>
+                        <th className="pb-2.5 font-medium">Tags</th>
                         <th className="pb-2.5 font-medium">Current Milestone</th>
                         <th className="pb-2.5 font-medium">Cycle Age</th>
                         <th className="pb-2.5 font-medium text-right">Status</th>
@@ -855,7 +842,7 @@ export default function AnalyticsPage() {
                             </Link>
                           </td>
                           <td className="py-2.5 pr-3">
-                            <OriginPill origin={item.origin} subType={item.subType} />
+                            <TagPills tags={item.tags} />
                           </td>
                           <td className="py-2.5 pr-3 font-medium text-ink-muted">
                             {formatMilestone(item.currentMilestone)}

@@ -98,8 +98,13 @@ export {
 /** System common rules inherited automatically by all users */
 export const BASE_RULES: AutoTempoRule[] = SYSTEM_COMMON_RULES;
 
-/** Map row origin and subType to Tempo account fallback */
-function mapOriginToAccount(origin: "support" | "product", subType: "bug" | "task" | null): string {
+/**
+ * The Tempo account when the Jira card has no investment category.
+ * Older rows keep the account of their origin. Rows on the single flow have no origin,
+ * and tags do not choose an account, so they get CAP_DEV_NEW. The Board highlights these cards,
+ * so the user can add the investment category in Jira before the run.
+ */
+function mapOriginToAccount(origin: "support" | "product" | null, subType: "bug" | "task" | null): string {
   if (origin === "product") {
     return "CAP_DEV_NEW";
   }
@@ -113,7 +118,7 @@ function mapOriginToAccount(origin: "support" | "product", subType: "bug" | "tas
 /** Map Investment Category or fallback origin/subType to Tempo account per rules.json */
 function resolveAccountForCandidate(
   investmentCategory: string | undefined,
-  origin: "support" | "product",
+  origin: "support" | "product" | null,
   subType: "bug" | "task" | null
 ): string {
   if (investmentCategory && INVESTMENT_CATEGORY_ACCOUNTS[investmentCategory]?.length > 0) {
@@ -853,7 +858,7 @@ export async function runAutoTempo(userId: string, targetDates?: string[]): Prom
       const rowActivityMap = new Map<string, {
         rowId: string;
         identityRef: string;
-        origin: "support" | "product";
+        origin: "support" | "product" | null;
         subType: "bug" | "task" | null;
         secondaryRefs: schema.ExternalRef[];
         tickCount: number;
@@ -867,7 +872,7 @@ export async function runAutoTempo(userId: string, targetDates?: string[]): Prom
           rowActivityMap.set(st.rowId, {
             rowId: st.rowId,
             identityRef: st.identityRef,
-            origin: st.origin as "support" | "product",
+            origin: st.origin as "support" | "product" | null,
             subType: st.subType as "bug" | "task" | null,
             secondaryRefs: st.secondaryRefs as schema.ExternalRef[],
             tickCount: 1,
@@ -911,7 +916,7 @@ export async function runAutoTempo(userId: string, targetDates?: string[]): Prom
           rowActivityMap.set(r.rowId, {
             rowId: r.rowId,
             identityRef: r.identityRef,
-            origin: r.origin as "support" | "product",
+            origin: r.origin as "support" | "product" | null,
             subType: r.subType as "bug" | "task" | null,
             secondaryRefs: r.secondaryRefs as schema.ExternalRef[],
             tickCount: 1,
@@ -939,6 +944,11 @@ export async function runAutoTempo(userId: string, targetDates?: string[]): Prom
         );
         if (jiraInfo?.issueId) {
           const account = resolveAccountForCandidate(jiraInfo.investmentCategory, item.origin, item.subType);
+          if (!jiraInfo.investmentCategory && !/^\d+$/.test(item.identityRef.trim())) {
+            const warnCatMsg = `Warning: ${item.identityRef} has no investment category in Jira. Used ${account} for its time.`;
+            diagnostics.push(warnCatMsg);
+            messages.push(warnCatMsg);
+          }
           candidateRows.push({
             identityRef: item.identityRef,
             issueId: jiraInfo.issueId,

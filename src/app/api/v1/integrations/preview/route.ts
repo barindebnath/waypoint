@@ -61,7 +61,13 @@ export async function GET(req: NextRequest) {
         settings.jiraApiToken,
         ref
       );
-      return previewJson({ ref, title: issue?.summary ?? null, issueType: issue?.issueType ?? null });
+      return previewJson({
+        ref,
+        title: issue?.summary ?? null,
+        issueType: issue?.issueType ?? null,
+        // Only a found card reports the category. A failed lookup leaves it out, so "empty" is never a guess.
+        ...(issue ? { investmentCategory: issue.investmentCategory ?? null } : {}),
+      });
     }
 
     return NextResponse.json({ ref, title: null });

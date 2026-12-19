@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { EnrichedRowView } from "@/lib/client-api";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { api, RequestError, type EnrichedRowView } from "@/lib/client-api";
+import { normalizeTags, ROW_TAGS, type RowTag } from "@/lib/tags";
 import { RowFooter, RowLinks, RowProgress } from "./row-card";
-import { Chip, PIPELINE_STYLE, pipelineChipText } from "./chip";
-import { CheckCircleIcon, ChevronRightIcon, ClockIcon, CloseIcon } from "./icons";
+import { Chip, CHIP_TONE_CLASS, TAG_STYLE, TagChips } from "./chip";
+import { AlertIcon, CheckCircleIcon, ChevronRightIcon, ClockIcon, CloseIcon } from "./icons";
 import { JiraStatusBadge } from "./status-badge";
 import { PrBlock, usePreview } from "./pr-block";
 
@@ -32,11 +34,25 @@ function fmtAge(isoString: string): string {
 }
 
 /**
+ * True when Jira reports no investment category on the identity card of an open row.
+ * AutoTempo reads the Tempo account from that field, so the Board highlights the card.
+ * An unknown value is not a highlight: a PR identity, no preview yet, or a preview older than the field.
+ */
+function useMissingInvestmentCategory(row: EnrichedRowView): boolean {
+  const { data } = usePreview(row.identityRef);
+  if (row.isComplete || row.identityRef.includes("#")) return false;
+  return data?.investmentCategory === null;
+}
+
+const MISSING_CATEGORY_HINT = "The Jira card has no investment category. AutoTempo uses that field to choose the Tempo account.";
+
+/**
  * `preview`: a static card (landing page). It does not open the modal and it is not focusable,
  * because the modal edits real data.
  */
 export function BoardCard({ row, preview = false }: { row: EnrichedRowView; preview?: boolean }) {
   const [open, setOpen] = useState(false);
+  const missingCategory = useMissingInvestmentCategory(row);
 
   const current = row.milestones.find((m) => m.isCurrent);
   const checked = current?.subtasks.filter((s) => s.checked).length ?? 0;
@@ -66,11 +82,13 @@ export function BoardCard({ row, preview = false }: { row: EnrichedRowView; prev
       aria-label={preview ? undefined : `Open ${row.identityRef}`}
       onClick={onCardClick}
       onKeyDown={onCardKeyDown}
-      className={`rounded-card bg-card p-3.5 shadow-card ring-1 ring-edge/70 transition-[transform,box-shadow,opacity] ${
+      className={`rounded-card bg-card p-3.5 shadow-card transition-[transform,box-shadow,opacity] ${
+        missingCategory ? "ring-2 ring-warn/70" : "ring-1 ring-edge/70"
+      } ${
         preview ? "" : "cursor-pointer"
       } ${row.isComplete ? "opacity-70" : ""}`}
     >
-      <CardSummary row={row} />
+      <CardSummary row={row} missingCategory={missingCategory} />
 
       {/* Progress inside the current milestone */}
       {current && (
@@ -125,10 +143,10 @@ export function BoardCard({ row, preview = false }: { row: EnrichedRowView; prev
 }
 
 /** Key, Jira status, title, issue type and linked PRs, as the card shows them. */
-function CardSummary({ row }: { row: EnrichedRowView }) {
+function CardSummary({ row, missingCategory }: { row: EnrichedRowView; missingCategory: boolean }) {
   const { data: identity } = usePreview(row.identityRef);
   const prs = row.prRefs;
-  const style = PIPELINE_STYLE[row.pipelineKey];
+  const hasChips = row.tags.length > 0 || Boolean(identity?.issueType) || missingCategory;
 
   return (
     <>
@@ -160,11 +178,18 @@ function CardSummary({ row }: { row: EnrichedRowView }) {
         </p>
       )}
 
-      {/* The pipeline, and the issue type from Jira */}
-      <div className="mt-3 flex flex-wrap items-center gap-1.5">
-        <Chip tone={style?.tone ?? "slate"}>{pipelineChipText(row)}</Chip>
-        {identity?.issueType && <Chip tone="ghost">{identity.issueType}</Chip>}
-      </div>
+      {/* The tags, the issue type from Jira, and the warning for an empty investment category */}
+      {hasChips && (
+        <div className="mt-3 flex flex-wrap items-center gap-1.5">
+          <TagChips tags={row.tags} />
+          {identity?.issueType && <Chip tone="ghost">{identity.issueType}</Chip>}
+          {missingCategory && (
+            <Chip tone="orange" icon={<AlertIcon className="h-3.5 w-3.5" />} title={MISSING_CATEGORY_HINT}>
+              No investment category
+            </Chip>
+          )}
+        </div>
+      )}
 
       {/* Linked PRs */}
       {prs.length > 0 && (
@@ -184,8 +209,8 @@ function CardSummary({ row }: { row: EnrichedRowView }) {
  */
 function ModalHeader({ row, onClose }: { row: EnrichedRowView; onClose: () => void }) {
   const { data: identity } = usePreview(row.identityRef);
+  const missingCategory = useMissingInvestmentCategory(row);
   const current = row.milestones.find((m) => m.isCurrent);
-  const style = PIPELINE_STYLE[row.pipelineKey];
 
   return (
     <header className="relative flex flex-col gap-3 border-b border-edge p-5 pr-16 sm:p-6 sm:pr-20">
@@ -205,8 +230,12 @@ function ModalHeader({ row, onClose }: { row: EnrichedRowView; onClose: () => vo
         {row.jiraStatus && (
           <JiraStatusBadge statusName={row.jiraStatus.statusName} statusCategory={row.jiraStatus.statusCategory} />
         )}
-        <Chip tone={style?.tone ?? "slate"}>{pipelineChipText(row)}</Chip>
         {identity?.issueType && <Chip tone="ghost">{identity.issueType}</Chip>}
+        {row.pipelineKey !== "standard" && (
+          <Chip tone="ghost" title="This card started before the single flow. It keeps its first flow.">
+            {row.pipelineLabel} flow
+          </Chip>
+        )}
       </div>
       {identity?.title && (
         <h2 className="text-[22px] font-semibold leading-snug tracking-tight text-ink">{identity.title}</h2>
@@ -222,6 +251,13 @@ function ModalHeader({ row, onClose }: { row: EnrichedRowView; onClose: () => vo
           </span>
         )}
       </div>
+      <TagEditor row={row} />
+      {missingCategory && (
+        <p className="flex items-start gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-[12.5px] leading-snug text-warn">
+          <AlertIcon className="mt-px h-4 w-4 shrink-0" />
+          <span>{MISSING_CATEGORY_HINT} Add the category in Jira, then sync.</span>
+        </p>
+      )}
       <button
         type="button"
         onClick={onClose}
@@ -231,6 +267,57 @@ function ModalHeader({ row, onClose }: { row: EnrichedRowView; onClose: () => vo
         <CloseIcon className="h-[18px] w-[18px]" />
       </button>
     </header>
+  );
+}
+
+/**
+ * Toggle pills for the optional tags. A click saves the new set at once.
+ * Tags are labels only: a change does not move the bar or change the flow.
+ */
+function TagEditor({ row }: { row: EnrichedRowView }) {
+  const qc = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const tagsMut = useMutation({
+    mutationFn: (tags: RowTag[]) => api.setTags(row.identityRef, tags),
+    onSuccess: (res) => {
+      setError(null);
+      // Put the saved row in the cache at once, so the pills do not go back to the old set before the refetch.
+      qc.setQueryData<{ rows: EnrichedRowView[] }>(["rows"], (old) =>
+        old ? { ...old, rows: old.rows.map((r) => (r.id === res.row.id ? res.row : r)) } : old,
+      );
+    },
+    onError: (e) => setError(e instanceof RequestError ? e.message : "Could not save the tags"),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["rows"] }),
+  });
+  // While a save runs, show the requested set.
+  const shown = tagsMut.isPending && tagsMut.variables ? tagsMut.variables : row.tags;
+
+  return (
+    <div role="group" aria-label="Tags" className="flex flex-wrap items-center gap-1.5">
+      <span className="mr-1 text-[12.5px] text-ink-faint">Tags</span>
+      {ROW_TAGS.map((t) => {
+        const on = shown.includes(t);
+        return (
+          <button
+            key={t}
+            type="button"
+            aria-pressed={on}
+            disabled={tagsMut.isPending}
+            onClick={() => tagsMut.mutate(normalizeTags(on ? shown.filter((x) => x !== t) : [...shown, t]))}
+            className={`h-7 rounded-full px-3 text-[12px] font-medium transition-colors disabled:cursor-wait ${
+              on ? CHIP_TONE_CLASS[TAG_STYLE[t].tone] : "bg-surface-2 text-ink-muted ring-1 ring-edge hover:bg-surface-3 hover:text-ink"
+            }`}
+          >
+            {TAG_STYLE[t].label}
+          </button>
+        );
+      })}
+      {error && (
+        <span role="alert" className="text-[12px] text-danger">
+          {error}
+        </span>
+      )}
+    </div>
   );
 }
 

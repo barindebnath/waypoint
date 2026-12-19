@@ -3,6 +3,7 @@ import { DateTime } from "luxon";
 import { requireUser, ApiError } from "@/lib/api-auth";
 import { handle } from "@/lib/api-helpers";
 import { listRows, type RowView } from "@/lib/engine";
+import { ROW_TAGS, type RowTag } from "@/lib/tags";
 
 /**
  * Analytics & Flow Intelligence (spec §2):
@@ -10,24 +11,32 @@ import { listRows, type RowView } from "@/lib/engine";
  * - WIP Aging Radar for in-flight active cards (>= 7 days flagged as stalled)
  * - Stage Dwell Times & Bottleneck Radar across pipeline milestones
  * - Verification Discipline (subtask check completion % and loose ends)
- * - Stacked Throughput Trend by origin/type
- * - Origin slicing ("all" | "support_bug" | "support_task" | "product")
+ * - Stacked Throughput Trend by tag
+ * - Tag slicing ("all" | "feature" | "support" | "bau" | "untagged")
+ *
+ * Tags overlap: a row with two tags counts under both tags. "untagged" holds the rows with no tag.
  *
  * Completion timestamp under last-touch = the final milestone's updated_at
  * (approximate by design; see spec §5.8).
  */
 
-type OriginFilter = "all" | "support_bug" | "support_task" | "product";
+type TagKey = RowTag | "untagged";
+type TagFilter = "all" | TagKey;
 
-function getOriginCategory(r: RowView): "product" | "support_task" | "support_bug" {
-  if (r.origin === "product") return "product";
-  if (r.subType === "task") return "support_task";
-  return "support_bug";
+const TAG_KEYS: readonly TagKey[] = [...ROW_TAGS, "untagged"];
+
+/** The tag buckets of a row: its tags, or "untagged" if it has none. */
+function tagKeysOf(r: RowView): TagKey[] {
+  return r.tags.length > 0 ? r.tags : ["untagged"];
 }
 
-function matchesOrigin(r: RowView, filter: OriginFilter): boolean {
+function matchesTag(r: RowView, filter: TagFilter): boolean {
   if (filter === "all") return true;
-  return getOriginCategory(r) === filter;
+  return tagKeysOf(r).includes(filter);
+}
+
+function emptyTagCounts(): Record<TagKey, number> {
+  return { feature: 0, support: 0, bau: 0, untagged: 0 };
 }
 
 function completionTime(row: RowView): DateTime | null {
@@ -54,11 +63,10 @@ export async function GET(req: Request) {
 
     const toParam = url.searchParams.get("to");
     const fromParam = url.searchParams.get("from");
-    const originParam = url.searchParams.get("origin") ?? "all";
-
-    const validOrigins: readonly OriginFilter[] = ["all", "support_bug", "support_task", "product"];
-    const originFilter: OriginFilter = validOrigins.includes(originParam as OriginFilter)
-      ? (originParam as OriginFilter)
+    // Input check: an unknown tag value falls back to "all".
+    const tagParam = url.searchParams.get("tag") ?? "all";
+    const tagFilter: TagFilter = (TAG_KEYS as readonly string[]).includes(tagParam)
+      ? (tagParam as TagKey)
       : "all";
 
     const to = toParam ? DateTime.fromISO(toParam, { zone: tz }).endOf("day") : now.endOf("day");
@@ -82,10 +90,10 @@ export async function GET(req: Request) {
       .map((c) => ({ ...c, at: c.at.setZone(tz) }));
 
     const inRange = allCompletions.filter(
-      (c) => c.at >= from && c.at <= to && matchesOrigin(c.row, originFilter),
+      (c) => c.at >= from && c.at <= to && matchesTag(c.row, tagFilter),
     );
     const inPrev = allCompletions.filter(
-      (c) => c.at >= prevFrom && c.at <= prevTo && matchesOrigin(c.row, originFilter),
+      (c) => c.at >= prevFrom && c.at <= prevTo && matchesTag(c.row, tagFilter),
     );
 
     // Velocity
@@ -139,7 +147,7 @@ export async function GET(req: Request) {
     }
 
     // WIP Aging
-    const activeRows = rows.filter((r) => !r.isComplete && matchesOrigin(r, originFilter));
+    const activeRows = rows.filter((r) => !r.isComplete && matchesTag(r, tagFilter));
     const agingList = activeRows
       .map((r) => {
         const createdAt = DateTime.fromISO(r.createdAt);
@@ -147,8 +155,7 @@ export async function GET(req: Request) {
         const ageDays = Math.round(rawAgeDays * 10) / 10;
         return {
           identityRef: r.identityRef,
-          origin: r.origin,
-          subType: r.subType,
+          tags: r.tags,
           currentMilestone: r.currentMilestone,
           ageDays,
           isStalled: ageDays >= 7,
@@ -163,7 +170,7 @@ export async function GET(req: Request) {
     };
 
     // Verification Discipline
-    const looseEndsRows = rows.filter((r) => r.hasLooseEnds && matchesOrigin(r, originFilter));
+    const looseEndsRows = rows.filter((r) => r.hasLooseEnds && matchesTag(r, tagFilter));
     const looseEndsRefs = looseEndsRows.map((r) => r.identityRef);
     const looseEndsCount = looseEndsRefs.length;
 
@@ -263,10 +270,7 @@ export async function GET(req: Request) {
 
     // Throughput Bucketing
     const byDay = rangeDays <= 31;
-    const buckets = new Map<
-      string,
-      { count: number; supportBugCount: number; supportTaskCount: number; productCount: number }
-    >();
+    const buckets = new Map<string, { count: number; byTag: Record<TagKey, number> }>();
 
     let cursor = from.startOf(byDay ? "day" : "week");
     const endLimit = to.endOf(byDay ? "day" : "week");
@@ -275,7 +279,7 @@ export async function GET(req: Request) {
         ? cursor.toFormat("yyyy-MM-dd")
         : `${cursor.weekYear}-W${String(cursor.weekNumber).padStart(2, "0")}`;
       if (!buckets.has(key)) {
-        buckets.set(key, { count: 0, supportBugCount: 0, supportTaskCount: 0, productCount: 0 });
+        buckets.set(key, { count: 0, byTag: emptyTagCounts() });
       }
       cursor = cursor.plus(byDay ? { days: 1 } : { weeks: 1 });
     }
@@ -286,33 +290,23 @@ export async function GET(req: Request) {
         : `${c.at.weekYear}-W${String(c.at.weekNumber).padStart(2, "0")}`;
       let b = buckets.get(key);
       if (!b) {
-        b = { count: 0, supportBugCount: 0, supportTaskCount: 0, productCount: 0 };
+        b = { count: 0, byTag: emptyTagCounts() };
         buckets.set(key, b);
       }
       b.count++;
-      const cat = getOriginCategory(c.row);
-      if (cat === "product") {
-        b.productCount++;
-      } else if (cat === "support_task") {
-        b.supportTaskCount++;
-      } else {
-        b.supportBugCount++;
-      }
+      for (const t of tagKeysOf(c.row)) b.byTag[t]++;
     }
 
     const throughput = [...buckets.entries()].map(([bucket, counts]) => ({
       bucket,
       count: counts.count,
-      supportBugCount: counts.supportBugCount,
-      supportTaskCount: counts.supportTaskCount,
-      productCount: counts.productCount,
+      byTag: counts.byTag,
     }));
 
-    // Breakdown
-    const breakdown = { support_bug: 0, support_task: 0, product: 0, total: 0 };
+    // Breakdown: a row with two tags counts under both, so the tag counts can add up to more than total.
+    const breakdown = { ...emptyTagCounts(), total: 0 };
     for (const c of inRange) {
-      const cat = getOriginCategory(c.row);
-      breakdown[cat]++;
+      for (const t of tagKeysOf(c.row)) breakdown[t]++;
       breakdown.total++;
     }
 
@@ -324,7 +318,7 @@ export async function GET(req: Request) {
         days: rangeDays,
       },
       filter: {
-        origin: originFilter,
+        tag: tagFilter,
       },
       velocity: {
         completed,

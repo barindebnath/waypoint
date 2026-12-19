@@ -1,8 +1,9 @@
 import type { EnrichedRowView } from "./client-api";
 
 /**
- * The Board columns. Pipelines differ, so a column groups milestone keys by meaning, not by index.
- * Support-light skips QA: its Close-out lands in column 4.
+ * The Board columns. The standard pipeline uses the keys triage, development, qa_review and prod_close.
+ * Older rows can be on a legacy pipeline with other keys, so a column groups milestone keys by meaning,
+ * not by index. Support-light skips QA: its Close-out lands in column 4.
  */
 export const COLUMNS: { title: string; keys: string[] }[] = [
   { title: "Triage / Definition", keys: ["triage", "definition"] },

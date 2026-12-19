@@ -44,7 +44,7 @@ const RULES = [
     icon: SlidersIcon,
     tile: "bg-chip-lilac",
     title: "Account Rule Engine",
-    text: "Maps card origins to designated investment codes (Support vs Capex Feature).",
+    text: "Maps the Jira investment category of each card to its Tempo account.",
   },
   {
     icon: BookIcon,

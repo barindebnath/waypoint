@@ -2,29 +2,20 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, type PipelineKey } from "@/lib/client-api";
+import { api } from "@/lib/client-api";
 import { RequestError } from "@/lib/client-api";
 import { useDeferredLoading } from "@/lib/use-deferred-loading";
 import { parseSmartCardInput } from "@/lib/smart-parser";
+import { normalizeTags, ROW_TAGS, type RowTag } from "@/lib/tags";
+import { CHIP_TONE_CLASS, TAG_STYLE } from "./chip";
 import { CloseIcon, PlusIcon } from "./icons";
 import { Spinner } from "./spinner";
 
-const PIPELINE_LABELS: Record<PipelineKey, string> = {
-  support_full: "Support",
-  support_light: "Support · light",
-  feature: "Feature",
-};
-
-const TYPES = [
-  { key: "product", label: "Product feature" },
-  { key: "bug", label: "Support bug" },
-  { key: "task", label: "Support task" },
-] as const;
-
 /**
- * A control to create a row. It opens a dialog with one field.
+ * A control to create a row. It opens a dialog with one field and the optional tags.
+ * Every new row uses the same flow, so the dialog has no type choice.
  * The dialog closes after a card is added, on Escape, and on a click outside it.
- * Pasting a Jira or PR URL fills the fields.
+ * Pasting a Jira or PR URL fills the ref, and a support-desk ref preselects the Support tag.
  *
  * `primary` is the lime button in the Board header. `lane` is the quiet "Add card" row
  * at the bottom of the first Board column.
@@ -66,8 +57,9 @@ function NewRowDialog({ onClose }: { onClose: () => void }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
   const [ref, setRef] = useState("");
-  const [origin, setOrigin] = useState<"support" | "product">("product");
-  const [subType, setSubType] = useState<"bug" | "task">("bug");
+  const [tags, setTags] = useState<RowTag[]>([]);
+  // After the user picks tags, a pasted URL does not change them again.
+  const [tagsTouched, setTagsTouched] = useState(false);
   const [pendingPrRef, setPendingPrRef] = useState<string | null>(null);
   const [detectFeedback, setDetectFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -81,16 +73,9 @@ function NewRowDialog({ onClose }: { onClose: () => void }) {
     fieldRef.current?.focus();
   }, []);
 
-  const pipeline: PipelineKey =
-    origin === "product" ? "feature" : subType === "task" ? "support_light" : "support_full";
-
   const createMut = useMutation({
     mutationFn: async () => {
-      const rowRes = await api.createRow({
-        identityRef: ref.trim(),
-        origin,
-        subType: origin === "support" ? subType : null,
-      });
+      const rowRes = await api.createRow({ identityRef: ref.trim(), tags });
 
       if (pendingPrRef) {
         try {
@@ -112,13 +97,12 @@ function NewRowDialog({ onClose }: { onClose: () => void }) {
   const showCreatingLoader = useDeferredLoading(createMut.isPending);
 
   // This parser only helps the user. It fills the fields from a pasted URL.
-  // The server validates the ref and the type again, so the client check is not a security control.
+  // The server validates the ref and the tags again, so the client check is not a security control.
   const applySmartInput = (inputVal: string) => {
     const parsed = parseSmartCardInput(inputVal);
     if (parsed.identityRef) {
       setRef(parsed.identityRef);
-      setOrigin(parsed.origin);
-      setSubType(parsed.subType);
+      if (!tagsTouched) setTags(parsed.suggestedTags);
       if (parsed.linkedPrRef) {
         setPendingPrRef(parsed.linkedPrRef);
       }
@@ -129,8 +113,6 @@ function NewRowDialog({ onClose }: { onClose: () => void }) {
       setRef(inputVal);
     }
   };
-
-  const selectedType = origin === "product" ? "product" : subType;
 
   return (
     <dialog
@@ -156,7 +138,7 @@ function NewRowDialog({ onClose }: { onClose: () => void }) {
               New card
             </h2>
             <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">
-              Enter the card ref, or paste a Jira or GitHub URL. Waypoint fills in the type for you.
+              Enter the card ref, or paste a Jira or GitHub URL. Every card uses the same flow.
             </p>
           </div>
           <button
@@ -197,34 +179,36 @@ function NewRowDialog({ onClose }: { onClose: () => void }) {
         </label>
 
         <div>
-          <span className="mb-2 block text-xs font-medium text-ink-muted">Type</span>
-          <div role="group" aria-label="Card type" className="flex flex-wrap gap-2">
-            {TYPES.map((t) => {
-              const on = selectedType === t.key;
+          <span id="new-card-tags" className="mb-2 block text-xs font-medium text-ink-muted">
+            Tags <span className="font-normal text-ink-faint">(optional)</span>
+          </span>
+          <div role="group" aria-labelledby="new-card-tags" className="flex flex-wrap gap-2">
+            {ROW_TAGS.map((t) => {
+              const on = tags.includes(t);
               return (
                 <button
-                  key={t.key}
+                  key={t}
                   type="button"
                   aria-pressed={on}
                   onClick={() => {
-                    setOrigin(t.key === "product" ? "product" : "support");
-                    if (t.key !== "product") setSubType(t.key);
+                    setTags(normalizeTags(on ? tags.filter((x) => x !== t) : [...tags, t]));
+                    setTagsTouched(true);
                     setDetectFeedback(null);
                   }}
                   className={`h-9 rounded-full px-4 text-[13px] font-medium transition-colors ${
-                    on ? "bg-accent text-accent-ink" : "bg-surface-2 text-ink-muted hover:bg-surface-3 hover:text-ink"
+                    on ? CHIP_TONE_CLASS[TAG_STYLE[t].tone] : "bg-surface-2 text-ink-muted hover:bg-surface-3 hover:text-ink"
                   }`}
                 >
-                  {t.label}
+                  {TAG_STYLE[t].label}
                 </button>
               );
             })}
           </div>
-          <p className="mt-2.5 text-xs text-ink-faint">
-            {PIPELINE_LABELS[pipeline]} pipeline
-            {pendingPrRef && <span className="font-mono"> · will link {pendingPrRef}</span>}
-            {!pendingPrRef && detectFeedback && <span> · {detectFeedback}</span>}
-          </p>
+          {(pendingPrRef || detectFeedback) && (
+            <p className="mt-2.5 text-xs text-ink-faint">
+              {pendingPrRef ? <span className="font-mono">Will link {pendingPrRef}</span> : detectFeedback}
+            </p>
+          )}
         </div>
 
         {error && (

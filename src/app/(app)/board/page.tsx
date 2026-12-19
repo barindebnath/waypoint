@@ -6,7 +6,8 @@ import { api, type EnrichedRowView } from "@/lib/client-api";
 import { useAutoSync } from "@/lib/use-auto-sync";
 import { BoardCard } from "@/components/board-card";
 import { COLUMNS, columnIndex } from "@/lib/board-columns";
-import { PIPELINE_STYLE } from "@/components/chip";
+import { TAG_STYLE } from "@/components/chip";
+import { ROW_TAGS, type RowTag } from "@/lib/tags";
 import {
   BoardIcon,
   CodeIcon,
@@ -72,7 +73,7 @@ const LANE_STYLE = [
   { icon: FlagIcon, tile: "bg-chip-mint" },
 ];
 
-type Filter = "all" | keyof typeof PIPELINE_STYLE;
+type Filter = "all" | RowTag;
 
 /**
  * Board view: one column per milestone position.
@@ -88,17 +89,18 @@ export default function BoardPage() {
 
   const rows = data?.rows ?? [];
   const active = rows.filter((r) => !r.isComplete);
-  const shown = filter === "all" ? active : active.filter((r) => r.pipelineKey === filter);
+  // A row with two tags shows under both tag filters.
+  const shown = filter === "all" ? active : active.filter((r) => r.tags.includes(filter));
   const columns = COLUMNS.map((c) => ({ ...c, rows: [] as EnrichedRowView[] }));
   for (const r of shown) columns[columnIndex(r)].rows.push(r);
 
   const filters: { key: Filter; label: string; dot?: string; count: number }[] = [
     { key: "all", label: "All", count: active.length },
-    ...Object.entries(PIPELINE_STYLE).map(([key, p]) => ({
-      key,
-      label: p.label,
-      dot: p.dot,
-      count: active.filter((r) => r.pipelineKey === key).length,
+    ...ROW_TAGS.map((tag) => ({
+      key: tag,
+      label: TAG_STYLE[tag].label,
+      dot: TAG_STYLE[tag].dot,
+      count: active.filter((r) => r.tags.includes(tag)).length,
     })),
   ];
 
@@ -115,8 +117,8 @@ export default function BoardPage() {
           </>
         }
       >
-        {/* Filter by pipeline */}
-        <div role="group" aria-label="Filter by pipeline" className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surface p-1">
+        {/* Filter by tag */}
+        <div role="group" aria-label="Filter by tag" className="flex max-w-full items-center gap-1 overflow-x-auto rounded-full bg-surface p-1">
           {filters.map((f) => {
             const on = filter === f.key;
             return (

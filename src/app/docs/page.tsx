@@ -293,10 +293,15 @@ export default async function DocsPage() {
                 secondary refs (dupe card, PRs) ride along as pills and may repeat across rows.
               </li>
               <li>
-                <b className="text-ink">Pipeline</b> — <C>support_full</C>,{" "}
-                <C>support_light</C>, or <C>feature</C>,
-                chosen at creation (default: support bug → full, support task → light) and{" "}
-                <b className="text-ink">immutable</b> afterwards. Pivots and promotions are new rows.
+                <b className="text-ink">Pipeline</b> — every new row uses <C>standard</C>: Triage &amp; Setup →
+                Development → QA &amp; Review → Production &amp; Close-out. A pipeline is{" "}
+                <b className="text-ink">immutable</b>, so rows created before the single flow keep their legacy
+                pipeline (<C>support_full</C>, <C>support_light</C> or <C>feature</C>).
+              </li>
+              <li>
+                <b className="text-ink">Tags</b> — optional labels: <C>feature</C>, <C>support</C>,{" "}
+                <C>bau</C>. A row can have zero, one or more. Tags do not change the pipeline, and you can change
+                them at any time.
               </li>
               <li>
                 <b className="text-ink">Milestones &amp; sub-tasks</b> — every sub-task is mandatory; a
@@ -354,10 +359,9 @@ export default async function DocsPage() {
               <C>ZT-100</C>); a duplicate identity card returns 409.</p>
               <Fields
                 rows={[
-                  ["identityRef*", "string", "The card that names the row — ZT for support, OFF/PES for product."],
-                  ["origin*", '"support" | "product"', "Decides the pipeline family."],
-                  ["subType", '"bug" | "task"', "Support rows only. Defaults to bug."],
-                  ["pipelineKey", "string", "Override the default (task → support_light, bug → support_full, product → feature)."],
+                  ["identityRef*", "string", "The card that names the row, for example ZT-100 or OFF-200."],
+                  ["tags", '("feature" | "support" | "bau")[]', "Optional labels. Every new row uses the standard pipeline."],
+                  ["origin", '"support" | "product"', "Deprecated. Without tags, product becomes feature and support becomes support."],
                   ["secondaryRefs", "{ref, url?}[]", "Optional starting pills. A repo#123 entry becomes a PR ref."],
                   ["identityUrl", "string", "Explicit link override; usually unnecessary with link templates."],
                 ]}
@@ -369,6 +373,10 @@ export default async function DocsPage() {
             </Ep>
             <Ep v="DELETE" path="/api/v1/rows/{ref}">
               <p>Delete a row and all its state. Rare — prefer completing rows; delete is for mistakes.</p>
+            </Ep>
+            <Ep v="PUT" path="/api/v1/rows/{ref}/tags">
+              <p>Replace the tags of a row: <C>{`{"tags": ["support", "bau"]}`}</C>. Send <C>[]</C> to remove all
+              tags. Tags are labels only, so the progress does not change.</p>
             </Ep>
             <Ep v="POST" path="/api/v1/rows/{ref}/refs">
               <p>Add or remove a secondary pill: <C>{`{"action": "add" | "remove", "ref": "panipuri#87", "url?": "…"}`}</C>.
@@ -444,8 +452,9 @@ export default async function DocsPage() {
             <H2 id="ep-misc">Endpoints · Analytics, me, export</H2>
             <Ep v="GET" path="/api/v1/analytics?from=2026-06-19&to=2026-07-18">
               <p>Throughput per day/week, completed count with delta vs the previous equal-length period,
-              origin/sub-type breakdown, loose-end refs, and current WIP. Dates are interpreted in your
-              timezone; completion times are last-touch approximations by design.</p>
+              breakdown by tag, loose-end refs, and current WIP. Add <C>tag=feature</C>, <C>support</C>,{" "}
+              <C>bau</C> or <C>untagged</C> to filter; a row with two tags counts under both. Dates are
+              interpreted in your timezone; completion times are last-touch approximations by design.</p>
             </Ep>
             <Ep v="GET" path="/api/v1/me">
               <p>Who am I: user id, auth method, scopes, timezone, link templates. Secrets are never returned —

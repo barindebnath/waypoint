@@ -10,22 +10,32 @@ A personal status tracker that acts as external memory for a developer's own uni
 One unit of work, shown as a single left-to-right progress bar through its pipeline's milestones.
 _Avoid_: ticket, issue, task (overloaded), card (reserved for external cards)
 
-**Origin**:
-Where a ticket row came from — `Support` or `Product`. Determines the row's pipeline.
-_Avoid_: type
-
-**Sub-type**:
-The `Bug` / `Task` label carried by a Support row, used for filtering and analytics.
+**Tag**:
+An optional label on a ticket row — `Feature`, `Support` or `BAU` (business as usual). A row can carry zero, one or more tags, and they can change at any time. Tags never change the pipeline or the Tempo account.
+_Avoid_: type, category, origin
 
 **Pipeline**:
-The fixed, ordered sequence of milestones a ticket row moves through. Three exist: Support (full), Support-light, and Feature.
+The fixed, ordered sequence of milestones a ticket row moves through. Every new row uses the **Standard** pipeline: Triage & Setup → Development → QA & Review → Production & Close-out. Three **legacy pipelines** (Support (full), Support-light, Feature) stay only for rows created before the single flow (2026-12-18).
 
-**Support-light**:
-The pipeline for support work resolved directly (e.g. a DB query) with no branch/PR/deploy — Triage & Setup → Resolution → Close-out. Default for Support rows with sub-type Task; overridable at creation.
+**Legacy pipeline**:
+One of the three pipelines from before the single flow. A row on a legacy pipeline keeps it until the row is done, because a pipeline never changes after creation. New rows never start on one.
+
+**Origin** (legacy):
+Where an older ticket row came from — `Support` or `Product`. It chose the pipeline before the single flow. New rows have no origin; the migration gave each older row the matching tag.
+_Avoid_: for new work — use **Tag**
+
+**Sub-type** (legacy):
+The `Bug` / `Task` label of an older Support row. New rows have none.
+
+**Support-light** (legacy):
+The legacy pipeline for support work resolved directly (e.g. a DB query) with no branch/PR/deploy — Triage & Setup → Resolution → Close-out.
 
 **Promotion**:
-Converting a recurring light Task into an L2 self-serve support endpoint. Modeled as a **new row** on the full support pipeline; the light row stays as the record of the interim work.
+Converting a recurring support task into an L2 self-serve support endpoint. Modeled as a **new row**; the old row stays as the record of the interim work.
 _Avoid_: pipeline switch, upgrade
+
+**Investment category**:
+The Jira field on a card that AutoTempo maps to a Tempo account. The Board highlights an open row when Jira reports no investment category on its identity card.
 
 **Milestone**:
 A checkpoint within a pipeline. Complete when all its sub-tasks are checked; completion auto-advances the bar.
@@ -40,7 +50,7 @@ A pointer (e.g. `ZT-4821`, `PES-1032`, `panipuri#4821`) to a card or PR living i
 _Avoid_: integration
 
 **Identity card**:
-The one mandatory, per-user-unique card ref that names a row — the ZT card for Support rows, the OFF/PES card for Product rows. Rows have no title.
+The one mandatory, per-user-unique card ref that names a row — for example the ZT card for support work, or the OFF/PES card for product work. Rows have no title.
 _Avoid_: primary ref, title
 
 **Secondary pill**:
@@ -68,7 +78,7 @@ The bar moving backwards — triggered by unchecking a milestone, which clears a
 An unchecked sub-task on a row whose final milestone is complete. A row with loose ends stays visible even when completed rows are hidden.
 
 **Pivot**:
-A Support row turning out to be a feature: the support row is closed out and a fresh Feature row starts, sharing an external ref for traceability. A row never changes pipeline or origin after creation.
+Work that turns out to be another kind, for example a support bug that is really a feature. On the Standard pipeline, change the row's tags. A row on a legacy pipeline is closed out and a fresh row starts, sharing an external ref for traceability. A row never changes pipeline after creation.
 
 **Last-touch**:
 The history model: each entry keeps `created_at` and only its most recent `updated_at` — no full audit trail.

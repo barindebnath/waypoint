@@ -8,7 +8,8 @@ import { api } from "@/lib/client-api";
 import { authClient } from "@/lib/auth-client";
 import { getSidebarCollapsed, setSidebarCollapsed, subscribeSidebar } from "@/lib/sidebar";
 import { BoardIcon, BookIcon, ChartIcon, CloseIcon, LogoutIcon, MenuIcon, SidebarIcon, SlidersIcon } from "./icons";
-import { PIPELINE_STYLE } from "./chip";
+import { TAG_STYLE } from "./chip";
+import { ROW_TAGS } from "@/lib/tags";
 import { LogoTile } from "./logo";
 import { Spinner } from "./spinner";
 import { ThemeToggle } from "./theme-toggle";
@@ -193,16 +194,16 @@ function SidebarBody({
         </ul>
       </nav>
 
-      {/* Pipelines: a legend for the dots on the Board cards, with the count in flight */}
+      {/* Tags: a legend for the tag colours on the Board cards, with the count in flight */}
       <div className="wp-label mt-7">
-        <p className="px-3.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">Pipelines</p>
+        <p className="px-3.5 pb-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">Tags</p>
         <ul className="space-y-0.5">
-          {Object.entries(PIPELINE_STYLE).map(([key, p]) => (
-            <li key={key} className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13px] text-ink-muted">
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${p.dot}`} aria-hidden />
-              <span className="flex-1 truncate">{p.label}</span>
+          {ROW_TAGS.map((tag) => (
+            <li key={tag} className="flex items-center gap-3 rounded-xl px-3.5 py-2 text-[13px] text-ink-muted">
+              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${TAG_STYLE[tag].dot}`} aria-hidden />
+              <span className="flex-1 truncate">{TAG_STYLE[tag].label}</span>
               <span className="font-mono text-xs tabular-nums text-ink-faint">
-                {data ? active.filter((r) => r.pipelineKey === key).length : "–"}
+                {data ? active.filter((r) => r.tags.includes(tag)).length : "–"}
               </span>
             </li>
           ))}

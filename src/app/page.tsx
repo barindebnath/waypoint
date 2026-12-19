@@ -9,7 +9,7 @@ import { LogoTile } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { btnGhost, btnPrimary, btnSecondary } from "@/components/ui";
 import { BoardShowcase } from "@/components/landing/board-showcase";
-import { PipelineFamilyShowcase } from "@/components/landing/pipeline-family-showcase";
+import { FlowShowcase } from "@/components/landing/flow-showcase";
 import { AiAgentShowcase } from "@/components/landing/ai-agent-showcase";
 import { IntegrationsShowcase } from "@/components/landing/integrations-showcase";
 import { TimesheetShowcase } from "@/components/landing/timesheet-showcase";
@@ -235,11 +235,11 @@ export default async function LandingPage() {
           title="Fixed Milestone Flows. Zero Ambiguity."
           intro="Work moves strictly through immutable milestone sequences. You or your AI reports real events; the server calculates progress."
           points={[
-            <><strong className="font-semibold text-ink">3 Specialized Pipelines:</strong> Support Full (Bugs), Support Light (Tasks/DB queries), and Product Features.</>,
+            <><strong className="font-semibold text-ink">One Flow for All Work:</strong> Every card moves through the same four milestones. Optional tags (Feature, Support, BAU) label the work.</>,
             <><strong className="font-semibold text-ink">References Only:</strong> Stores card pointers (<Code>ZT-4821</Code>), never customer text or secret credentials.</>,
             <><strong className="font-semibold text-ink">Explicit Regressions:</strong> Clear milestones destructively only on demand when fixes are rejected.</>,
           ]}
-          showcase={<PipelineFamilyShowcase />}
+          showcase={<FlowShowcase />}
         />
 
         {/* 2. AI AGENT & LLM NATIVE (2-Column Reversed) */}

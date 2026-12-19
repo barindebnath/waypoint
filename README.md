@@ -44,6 +44,7 @@ You do real work in Jira, GitHub, and Teams through your own connections — and
 | Concept | Description |
 | :-- | :-- |
 | **Row** | One unit of work. One row = one card, moving left-to-right through a pipeline. |
+| **Tag** | An optional label on a row: `feature`, `support` or `bau`. A row can have zero, one or more tags. Tags do not change the pipeline. |
 | **Card ref** | The identity of a row — e.g. `ZT-1234` (support), `OFF-5678` (product). Refs only, never card contents. |
 | **Secondary refs** | Extra pointers on a row: PR links (`myrepo#42`), dupe bugs, related tickets. Lookup works by any ref the row carries. |
 | **Milestone** | A phase in the pipeline (e.g. Development, QA & Review). Completes when all its sub-tasks are checked; the bar auto-advances. |
@@ -56,26 +57,16 @@ You do real work in Jira, GitHub, and Teams through your own connections — and
 
 Fetch live definitions from [`/api/v1/pipelines`](https://waypoint-bd.vercel.app/api/v1/pipelines). Never hardcode milestone or sub-task keys — they evolve.
 
+Every new row uses the one **`standard`** pipeline. Optional tags (`feature`, `support`, `bau`) label the work.
+
 ```mermaid
 flowchart LR
-  subgraph SF[support_full]
-    T1[Triage & Setup] --> D1[Development] --> Q1[QA & Review] --> P1[Production & Close-out]
-  end
-  subgraph SL[support_light]
-    T2[Triage & Setup] --> R2[Resolution] --> C2[Close-out]
-  end
-  subgraph FE[feature]
-    D3[Definition] --> D4[Development] --> Q3[QA & Review] --> P3[Production & Close]
-  end
+  T[Triage & Setup] --> D[Development] --> Q[QA & Review] --> P[Production & Close-out]
 ```
 
-| Pipeline | For | `origin` | `subType` |
-| :-- | :-- | :-- | :-- |
-| **`support_full`** | Support bugs — fix ships through the full dev → QA → prod flow | `support` | `bug` |
-| **`support_light`** | Support tasks (DB queries, data fixes) — no branch / PR / deploy | `support` | `task` |
-| **`feature`** | Product work — greenfield features and enhancements | `product` | (n/a) |
+A row's pipeline is **immutable**. Rows created before the single flow keep their legacy pipeline (`support_full`, `support_light` or `feature`) until they are done. The API marks those definitions with `legacy: true`.
 
-A row's pipeline is **immutable**. If work pivots (e.g. a support task grows into a full feature), close the old row honestly and create a new one with the new identity card — optionally carrying the old ref as a secondary ref for provenance.
+The Board highlights an open row when its Jira identity card has no investment category, because AutoTempo uses that field to choose the Tempo account.
 
 ---
 
@@ -89,12 +80,12 @@ Every write should include an **`Idempotency-Key`** header — Waypoint replays 
 
 ### Common AI actions
 
-**Pick up a support card (bug):**
+**Pick up a support card:**
 > "I just picked up ZT-1234, it's a bug."
 
 ```
 POST /api/v1/rows
-  {identityRef: "ZT-1234", origin: "support", subType: "bug"}
+  {identityRef: "ZT-1234", tags: ["support"]}
 ```
 
 Then, once the dupe Bug exists:
@@ -102,8 +93,6 @@ Then, once the dupe Bug exists:
 ```
 POST /api/v1/rows/ZT-1234/refs
   {action: "add", ref: "OFF-9999"}
-POST /api/v1/rows/ZT-1234/subtasks
-  {milestone: "triage", subtask: "dupe_bug_created", checked: true}
 ```
 
 **Pick up a product card:**
@@ -111,7 +100,7 @@ POST /api/v1/rows/ZT-1234/subtasks
 
 ```
 POST /api/v1/rows
-  {identityRef: "OFF-5678", origin: "product"}
+  {identityRef: "OFF-5678", tags: ["feature"]}
 ```
 
 **Progress through milestones:**
@@ -171,7 +160,8 @@ Available under `/api/v1` with `Authorization: Bearer wp_…` (or `x-api-key: wp
 | Method | Path | Purpose |
 | :-- | :-- | :-- |
 | GET | `/api/v1/rows` | List all rows with full milestone/sub-task state |
-| POST | `/api/v1/rows` | Create a row (`identityRef`, `origin`, optional `subType`, `pipelineKey`, `secondaryRefs`, `identityUrl`) |
+| POST | `/api/v1/rows` | Create a row on the `standard` pipeline (`identityRef`, optional `tags`, `secondaryRefs`, `identityUrl`) |
+| PUT | `/api/v1/rows/{ref}/tags` | Replace the tags of a row (`{tags: ["feature" \| "support" \| "bau"]}`) |
 | GET | `/api/v1/rows/{ref}` | Fetch one row by any of its refs (URL-encode `#` as `%23`) |
 | DELETE | `/api/v1/rows/{ref}` | Delete a row (rare — prefer completing it) |
 | POST | `/api/v1/rows/{ref}/subtasks` | Tick a sub-task, or bulk-check every sub-task in a milestone (omit `subtask`) |
@@ -182,7 +172,7 @@ Available under `/api/v1` with `Authorization: Bearer wp_…` (or `x-api-key: wp
 | POST | `/api/v1/timesheet` | Check a day (`{weekId?, day, checked}`) |
 | POST | `/api/v1/timesheet/{weekId}/submit` | Submit a completed week |
 | POST | `/api/v1/timesheet/{weekId}/unsubmit` | Reopen a previously submitted week |
-| GET | `/api/v1/analytics?from&to` | Throughput, velocity, breakdown, loose ends |
+| GET | `/api/v1/analytics?from&to&tag` | Throughput, velocity, breakdown by tag, loose ends |
 | GET | `/api/v1/me` | Caller identity + settings (timezone, theme, custom base URLs) |
 | GET | `/api/v1/export` | Full JSON export of your data |
 
