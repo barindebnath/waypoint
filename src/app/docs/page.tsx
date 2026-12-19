@@ -15,12 +15,13 @@ export const metadata = {
 
 /* ---------- tiny presentational helpers ---------- */
 
-type Method = "GET" | "POST" | "PATCH" | "DELETE";
+type Method = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 
-/** The colours of each HTTP method pill. Three use pastel tones of the Chip component. PATCH uses the accent. */
+/** The colours of each HTTP method pill. Four use pastel tones of the Chip component. PATCH uses the accent. */
 const VERB_TONE: Record<Method, string> = {
   GET: "bg-chip-mint text-chip-ink",
   POST: "bg-chip-yellow text-chip-ink",
+  PUT: "bg-chip-lilac text-chip-ink",
   PATCH: "bg-accent text-accent-ink",
   DELETE: "bg-chip-salmon text-chip-ink",
 };
@@ -252,7 +253,7 @@ export default async function DocsPage() {
             </P>
             <Note tone="info" title="For agents, there's a shortcut">
               The live instruction file at <C accent>/llms.txt</C>{" "}teaches an AI
-              when to create rows, which pipeline to pick, what to tick, and what never to write. Most
+              when to create rows, which tags to add, what to tick, and what never to write. Most
               integrations are one line: &ldquo;fetch the llms.txt and follow it.&rdquo; This page is the
               human-readable superset.
             </Note>
