@@ -73,14 +73,17 @@ export async function POST() {
               try {
                 const normalizedStatus = jiraStatus.statusName.toLowerCase();
                 if (normalizedStatus.includes("in progress")) {
-                  if (row.pipelineKey === "feature") {
+                  if (row.pipelineKey === "standard") {
+                    // The last Triage sub-task. The engine ticks the earlier ones, so the bar moves to Development.
+                    await setSubtask(userId, row.identityRef, "triage", "moved_in_progress", true).catch(() => {});
+                  } else if (row.pipelineKey === "feature") {
                     await setSubtask(userId, row.identityRef, "definition", "moved_in_progress", true).catch(() => {});
                     await setSubtask(userId, row.identityRef, "development", "worked_on_card", true).catch(() => {});
                   }
                 } else if (normalizedStatus.includes("code review")) {
                   await setSubtask(userId, row.identityRef, "development", "card_code_review", true).catch(() => {});
                 } else if (normalizedStatus.includes("done")) {
-                  if (row.pipelineKey === "feature") {
+                  if (row.pipelineKey === "standard" || row.pipelineKey === "feature") {
                     await setSubtask(userId, row.identityRef, "prod_close", "card_done", true).catch(() => {});
                   } else {
                     await setSubtask(userId, row.identityRef, "prod_close", "comment_project_card", true).catch(() => {});

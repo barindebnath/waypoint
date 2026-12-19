@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/api-auth";
 import { handle, parseBody, withIdempotency } from "@/lib/api-helpers";
 import { createRow, listRows } from "@/lib/engine";
 import { enrichRowsWithCaches } from "@/lib/links";
+import { ROW_TAGS } from "@/lib/tags";
 
 export async function GET() {
   return handle(async () => {
@@ -14,11 +15,13 @@ export async function GET() {
   });
 }
 
+// Input check. Every new row uses the standard pipeline, so the body has no pipeline field.
+// The old `subType` and `pipelineKey` fields are dropped if a client still sends them.
 const createSchema = z.object({
   identityRef: z.string().min(1).max(100),
-  origin: z.enum(["support", "product"]),
-  subType: z.enum(["bug", "task"]).nullish(),
-  pipelineKey: z.enum(["support_full", "support_light", "feature"]).optional(),
+  tags: z.array(z.enum(ROW_TAGS)).max(ROW_TAGS.length).optional(),
+  /** Deprecated: if `tags` is absent, the engine turns it into a tag. */
+  origin: z.enum(["support", "product"]).nullish(),
   secondaryRefs: z
     .array(z.object({ ref: z.string().min(1).max(100), url: z.string().url().max(500).optional() }))
     .max(20)

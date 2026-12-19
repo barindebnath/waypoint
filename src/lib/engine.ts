@@ -1,13 +1,14 @@
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "./db";
 import {
+  NEW_ROW_PIPELINE,
   PIPELINES,
   type MilestoneDef,
   type PipelineDef,
   type PipelineKey,
-  defaultPipeline,
 } from "./pipelines";
 import type { ExternalRef, PrRef } from "./db/schema";
+import { normalizeTags, tagForOrigin, type RowTag } from "./tags";
 
 /**
  * The domain engine — the ONE place progress logic lives (spec §5.4), used by
@@ -21,6 +22,7 @@ import type { ExternalRef, PrRef } from "./db/schema";
  * - Regression: unchecking a milestone clears all sub-tasks and completion of
  *   that milestone and every milestone after it.
  * - Identity card is unique per user; pipelines are immutable after creation.
+ * - Every new row uses the standard pipeline. Tags are optional labels and never change the pipeline.
  */
 
 /* ------------------------------------------------------------------ */
@@ -30,10 +32,13 @@ import type { ExternalRef, PrRef } from "./db/schema";
 /**
  * Older databases store a `humanUsual` flag on some sub-tasks. The flag is removed (spec-v2 §14),
  * so keep only the key and the label. Then the API does not return the old flag.
+ * The `legacy` flag comes from the code, because stored definitions are older than the flag.
  */
 function stripRemovedFields(def: PipelineDef): PipelineDef {
+  const legacy = PIPELINES[def.key]?.legacy;
   return {
     ...def,
+    ...(legacy ? { legacy } : {}),
     milestones: def.milestones.map((m) => ({
       ...m,
       subtasks: m.subtasks.map((s) => ({ key: s.key, label: s.label })),
@@ -97,10 +102,13 @@ export type MilestoneView = {
 
 export type RowView = {
   id: string;
-  origin: "support" | "product";
+  /** Legacy: null on rows created on the single flow. */
+  origin: "support" | "product" | null;
+  /** Legacy: null on rows created on the single flow. */
   subType: "bug" | "task" | null;
   pipelineKey: PipelineKey;
   pipelineLabel: string;
+  tags: RowTag[];
   identityRef: string;
   identityUrl: string | null;
   secondaryRefs: ExternalRef[];
@@ -170,6 +178,7 @@ async function buildViews(userId: string, rows: RowRecord[]): Promise<RowView[]>
       subType: row.subType,
       pipelineKey: row.pipelineKey,
       pipelineLabel: def.label,
+      tags: normalizeTags(row.tags),
       identityRef: row.identityRef,
       identityUrl: row.identityUrl,
       secondaryRefs: row.secondaryRefs,
@@ -240,22 +249,25 @@ export class EngineError extends Error {
 
 export type CreateRowInput = {
   identityRef: string;
-  origin: "support" | "product";
-  subType?: "bug" | "task" | null;
-  pipelineKey?: PipelineKey;
+  /** Optional labels. Duplicates and unknown values are dropped. */
+  tags?: RowTag[];
+  /**
+   * Deprecated: older clients send it. If `tags` is absent, the origin becomes a tag
+   * (product to feature, support to support). The row still uses the standard pipeline.
+   */
+  origin?: "support" | "product" | null;
   secondaryRefs?: { ref: string; url?: string }[];
   identityUrl?: string;
 };
 
 export async function createRow(userId: string, input: CreateRowInput): Promise<RowView> {
   const pipelines = await loadPipelines();
-  const subType = input.origin === "support" ? (input.subType ?? "bug") : null;
-  const pipelineKey = input.pipelineKey ?? defaultPipeline(input.origin, subType);
+  // Every new row uses the one standard pipeline. Older pipelines stay only for older rows.
+  const pipelineKey = NEW_ROW_PIPELINE;
   const def = pipelines[pipelineKey];
-  if (!def) throw new EngineError(`Unknown pipeline: ${pipelineKey}`);
-  if (def.origin !== input.origin) {
-    throw new EngineError(`Pipeline ${pipelineKey} does not match origin ${input.origin}`);
-  }
+  if (!def) throw new EngineError(`Unknown pipeline: ${pipelineKey}`, 500);
+  const legacyTag = tagForOrigin(input.origin);
+  const tags = normalizeTags(input.tags ?? (legacyTag ? [legacyTag] : []));
   const identityRef = normalizeRef(input.identityRef);
   if (!identityRef) throw new EngineError("identityRef is required");
 
@@ -292,9 +304,10 @@ export async function createRow(userId: string, input: CreateRowInput): Promise<
       .insert(schema.ticketRow)
       .values({
         userId,
-        origin: input.origin,
-        subType,
+        origin: null,
+        subType: null,
         pipelineKey,
+        tags,
         identityRef,
         identityUrl: input.identityUrl ?? null,
         secondaryRefs,
@@ -650,6 +663,17 @@ export async function updateSecondaryRefs(
       .set({ secondaryRefs: refs, updatedAt: new Date() })
       .where(eq(schema.ticketRow.id, row.id));
   }
+  return (await getRowView(userId, row.identityRef))!;
+}
+
+/** Replace the tags of a row. Tags are labels only, so the progress does not change. */
+export async function setRowTags(userId: string, ref: string, tags: RowTag[]): Promise<RowView> {
+  const row = await findRowByRef(userId, ref);
+  if (!row) throw new EngineError(`No row found for ${ref}`, 404);
+  await db
+    .update(schema.ticketRow)
+    .set({ tags: normalizeTags(tags), updatedAt: new Date() })
+    .where(eq(schema.ticketRow.id, row.id));
   return (await getRowView(userId, row.identityRef))!;
 }
 

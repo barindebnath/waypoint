@@ -39,6 +39,8 @@ Two independent row families that share nothing structurally:
 
 ### 5.1 Origin, not "type"
 
+> **Superseded 2026-12-18:** new rows have no origin. They all use the Standard pipeline and carry optional tags (Feature, Support, BAU). §5.1–§5.3 now describe the legacy pipelines of older rows. See §14.
+
 A row has an **origin**, which determines its pipeline:
 
 | Origin | External cards on the row | Pipeline |
@@ -254,6 +256,15 @@ Because the API acts only on the user's own data with the user's own token, the 
 
 **Changed 2026-10-10:**
 - The v1 dashboard (the list of rows) is removed. The Board is the only work view, and `/dashboard` redirects to `/board`. These v1 features are removed with it: drag to reorder (and `POST /rows/reorder`), the date-range inspect mode, the advance suggestion banner, and the filter and sort controls. The `sort_order` column stays, and new rows still get the next value. Completed rows are on the Analytics page.
+
+**Changed 2026-12-18:**
+- The card categories (Product feature, Support bug, Support task) are removed. Every new row uses one **Standard** pipeline: Triage & Setup (pick up card · add investment category · confirm acceptance criteria · move to In Progress) → Development (implement change · test locally · create branch · commit code · raise PR · move card to Code Review) → QA & Review (test on staging · review and approve PR) → Production & Close-out (merge to main · deploy to prod · announce release · test on prod · comment on card and move to Done).
+- Rows have optional **tags**: Feature, Support, BAU. A row can have any number of tags, and the user can change them at any time (`PUT /rows/{ref}/tags`). Tags are labels only: they do not change the pipeline, the progress or the Tempo account.
+- Existing rows keep their pipeline, because a pipeline never changes after creation. `support_full`, `support_light` and `feature` are now legacy pipelines (`legacy: true`). Migration `0014_single_flow_tags` makes `origin` nullable, adds `tags`, and gives each existing row the tag of its origin (Product → Feature, Support → Support).
+- `POST /rows` takes `tags`. The `origin` field is deprecated: without `tags`, it becomes a tag. `subType` and `pipelineKey` are ignored.
+- The Board filter, the sidebar legend and Analytics group by tag. In Analytics, a row with two tags counts under both, and rows with no tag count as "Untagged".
+- Tags do not choose a Tempo account. Instead, the Board highlights an open row when Jira reports no investment category on its identity card. AutoTempo keeps its fallback (the origin of a legacy row, else CAP_DEV_NEW) and reports a warning for each card with no investment category.
+- The Jira sync on a Standard row ticks `triage.moved_in_progress` (In Progress), `development.card_code_review` (Code Review) and `prod_close.card_done` (Done).
 
 **Still open:**
 2. Are the 5-milestone groupings in §5.2 / §5.3 the right checkpoint boundaries, or would you split/merge any?

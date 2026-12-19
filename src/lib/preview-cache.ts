@@ -38,7 +38,10 @@ export async function fetchPreviewPayload(
     settings.jiraApiToken,
     ref,
   );
-  return issue?.summary ? { ref, title: issue.summary, issueType: issue.issueType ?? null } : null;
+  // Null, not absent, when Jira has no investment category: the Board then knows the field is empty.
+  return issue?.summary
+    ? { ref, title: issue.summary, issueType: issue.issueType ?? null, investmentCategory: issue.investmentCategory ?? null }
+    : null;
 }
 
 /**

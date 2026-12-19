@@ -1,22 +1,23 @@
 import { parsePrRef } from "./github";
+import type { RowTag } from "./tags";
 
 export interface ParsedCardInput {
   raw: string;
   identityRef: string;
-  origin: "support" | "product";
-  subType: "bug" | "task";
+  /** Tags to preselect in the new-card dialog. The user can change them. */
+  suggestedTags: RowTag[];
   linkedPrRef?: string;
   detectedType: "jira" | "github_pr" | "mixed" | "plain_ref" | "unknown";
   confidenceLabel?: string;
 }
 
 const SUPPORT_PREFIXES = ["ZT", "SUP", "SUPPORT", "INC", "HELP", "BUG", "HOTFIX", "OPS"];
-const PRODUCT_PREFIXES = ["OFF", "PES", "EN", "FEAT", "PROD", "CORE", "APP", "WEB", "API", "DEV"];
 
-export function inferOriginAndSubType(
-  ref: string,
-  rawContext = ""
-): { origin: "support" | "product"; subType: "bug" | "task" } {
+/**
+ * Suggest tags from the ref and the pasted text. A support-desk ref (for example ZT-123) suggests Support.
+ * Other refs get no suggestion, because a project card can be a feature, a defect or BAU work.
+ */
+export function suggestTags(ref: string, rawContext = ""): RowTag[] {
   const upperRef = ref.toUpperCase().trim();
   const lowerContext = rawContext.toLowerCase();
 
@@ -27,35 +28,9 @@ export function inferOriginAndSubType(
   const isSupport =
     SUPPORT_PREFIXES.includes(prefix) ||
     lowerContext.includes("support") ||
-    lowerContext.includes("incident") ||
-    upperRef.startsWith("ZT-");
+    lowerContext.includes("incident");
 
-  const isTaskKeyword =
-    lowerContext.includes("task") ||
-    lowerContext.includes("query") ||
-    lowerContext.includes("sql") ||
-    lowerContext.includes("data-fix") ||
-    lowerContext.includes("script") ||
-    lowerContext.includes("manual-fix");
-
-  if (isSupport) {
-    return {
-      origin: "support",
-      subType: isTaskKeyword ? "task" : "bug",
-    };
-  }
-
-  if (PRODUCT_PREFIXES.includes(prefix)) {
-    return {
-      origin: "product",
-      subType: "bug",
-    };
-  }
-
-  return {
-    origin: "product",
-    subType: "bug",
-  };
+  return isSupport ? ["support"] : [];
 }
 
 export function parseSmartCardInput(input: string, defaultOrg?: string): ParsedCardInput {
@@ -64,8 +39,7 @@ export function parseSmartCardInput(input: string, defaultOrg?: string): ParsedC
     return {
       raw: input,
       identityRef: "",
-      origin: "product",
-      subType: "bug",
+      suggestedTags: [],
       detectedType: "unknown",
     };
   }
@@ -130,13 +104,10 @@ export function parseSmartCardInput(input: string, defaultOrg?: string): ParsedC
     }
   }
 
-  const { origin, subType } = inferOriginAndSubType(identityRef, trimmed);
-
   return {
     raw: input,
     identityRef,
-    origin,
-    subType,
+    suggestedTags: suggestTags(identityRef, trimmed),
     linkedPrRef,
     detectedType,
     confidenceLabel,

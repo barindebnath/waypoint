@@ -1,5 +1,6 @@
 import type { EnrichedRowView } from "@/lib/client-api";
-import { PIPELINES, type PipelineKey } from "@/lib/pipelines";
+import { NEW_ROW_PIPELINE, PIPELINES } from "@/lib/pipelines";
+import type { RowTag } from "@/lib/tags";
 import { DEMO_JIRA, DEMO_OWNER, DEMO_PRS } from "@/lib/demo-integrations";
 import type { GithubPrPreview } from "@/lib/github";
 
@@ -13,8 +14,7 @@ type Sample = {
   ref: string;
   /** The key of the matching entry in DEMO_JIRA. */
   demoKey: string;
-  pipelineKey: PipelineKey;
-  subType: "bug" | "task" | null;
+  tags: RowTag[];
   /** The ref of the linked PR, without the "demo-" repo prefix. */
   pr?: string;
   milestone: string;
@@ -24,12 +24,12 @@ type Sample = {
 };
 
 const SAMPLES: Sample[] = [
-  { ref: "OFF-13702", demoKey: "DEMO-13702", pipelineKey: "feature", subType: null, milestone: "definition", done: 2, stageHours: 20 },
-  { ref: "OFF-13698", demoKey: "DEMO-13698", pipelineKey: "feature", subType: null, pr: "hub2-api#574", milestone: "development", done: 5, stageHours: 50 },
-  { ref: "ZT-2041", demoKey: "DEMO-2041", pipelineKey: "support_full", subType: "bug", pr: "billing#88", milestone: "development", done: 4, stageHours: 98 },
-  { ref: "OFF-13655", demoKey: "DEMO-13655", pipelineKey: "feature", subType: null, pr: "hooks#212", milestone: "qa_review", done: 1, stageHours: 75 },
-  { ref: "ZT-2057", demoKey: "DEMO-2057", pipelineKey: "support_full", subType: "bug", pr: "auth#301", milestone: "qa_review", done: 0, stageHours: 26 },
-  { ref: "OFF-13610", demoKey: "DEMO-13610", pipelineKey: "feature", subType: null, pr: "admin-ui#940", milestone: "prod_close", done: 1, stageHours: 122 },
+  { ref: "OFF-13702", demoKey: "DEMO-13702", tags: ["feature"], milestone: "triage", done: 2, stageHours: 20 },
+  { ref: "OFF-13698", demoKey: "DEMO-13698", tags: ["feature"], pr: "hub2-api#574", milestone: "development", done: 5, stageHours: 50 },
+  { ref: "ZT-2041", demoKey: "DEMO-2041", tags: ["support"], pr: "billing#88", milestone: "development", done: 4, stageHours: 98 },
+  { ref: "OFF-13655", demoKey: "DEMO-13655", tags: ["feature"], pr: "hooks#212", milestone: "qa_review", done: 1, stageHours: 75 },
+  { ref: "ZT-2057", demoKey: "DEMO-2057", tags: ["support", "bau"], pr: "auth#301", milestone: "qa_review", done: 0, stageHours: 26 },
+  { ref: "OFF-13610", demoKey: "DEMO-13610", tags: ["feature"], pr: "admin-ui#940", milestone: "prod_close", done: 1, stageHours: 122 },
 ];
 
 function hoursAgo(h: number, now: number): string {
@@ -37,17 +37,18 @@ function hoursAgo(h: number, now: number): string {
 }
 
 function buildRow(s: Sample, now: number): EnrichedRowView {
-  const def = PIPELINES[s.pipelineKey];
+  const def = PIPELINES[NEW_ROW_PIPELINE];
   const currentIdx = def.milestones.findIndex((m) => m.key === s.milestone);
   const stageAt = hoursAgo(s.stageHours, now);
   const jira = DEMO_JIRA[s.demoKey];
   const prDemo = s.pr ? DEMO_PRS[`demo-${s.pr}`] : undefined;
   return {
     id: s.ref,
-    origin: def.origin,
-    subType: s.subType,
-    pipelineKey: s.pipelineKey,
+    origin: null,
+    subType: null,
+    pipelineKey: NEW_ROW_PIPELINE,
     pipelineLabel: def.label,
+    tags: s.tags,
     identityRef: s.ref,
     identityUrl: null,
     identityResolvedUrl: null,
@@ -96,7 +97,7 @@ export function samplePreview(ref: string) {
   const sample = SAMPLES.find((s) => s.ref === ref);
   if (sample) {
     const jira = DEMO_JIRA[sample.demoKey];
-    return jira ? { ref, title: jira.title, issueType: jira.issueType } : null;
+    return jira ? { ref, title: jira.title, issueType: jira.issueType, investmentCategory: jira.investmentCategory } : null;
   }
   const pr = DEMO_PRS[`demo-${ref}`];
   if (!pr) return null;

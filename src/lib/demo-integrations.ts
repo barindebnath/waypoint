@@ -15,7 +15,14 @@ export function demoIntegrationsEnabled(): boolean {
   return process.env.NODE_ENV !== "production" && process.env.WAYPOINT_DEMO_INTEGRATIONS === "1";
 }
 
-type DemoJira = { title: string; issueType: string; statusName: string; statusCategory: "todo" | "inprogress" | "done" };
+type DemoJira = {
+  title: string;
+  issueType: string;
+  statusName: string;
+  statusCategory: "todo" | "inprogress" | "done";
+  /** Null shows the Board highlight for a card with no investment category. */
+  investmentCategory: string | null;
+};
 type DemoPr = Omit<GithubPrPreview, "owner" | "repo" | "number" | "createdAt" | "updatedAt"> & {
   mergeableState: "clean" | "dirty" | "blocked" | "unknown";
   reviewDecision: "approved" | "changes_requested" | "review_required" | "none";
@@ -24,14 +31,14 @@ type DemoPr = Omit<GithubPrPreview, "owner" | "repo" | "number" | "createdAt" | 
 export const DEMO_OWNER = "demo-org";
 
 export const DEMO_JIRA: Record<string, DemoJira> = {
-  "DEMO-13698": { title: "Support multi-region token exchange", issueType: "Feature", statusName: "In Progress", statusCategory: "inprogress" },
-  "DEMO-13702": { title: "Bulk export of attendance records to CSV", issueType: "Story", statusName: "To Do", statusCategory: "todo" },
-  "DEMO-13655": { title: "Webhook retries with exponential backoff", issueType: "Feature", statusName: "Code Review", statusCategory: "inprogress" },
-  "DEMO-2041": { title: "Invoice PDF shows the wrong tax total for NZ customers", issueType: "Bug", statusName: "In Progress", statusCategory: "inprogress" },
-  "DEMO-2057": { title: "Session expires early after a password reset", issueType: "Bug", statusName: "Ready for QA", statusCategory: "inprogress" },
-  "DEMO-2063": { title: "Fix duplicate enrolments for one family account", issueType: "Task", statusName: "In Progress", statusCategory: "inprogress" },
-  "DEMO-13610": { title: "Audit log filters for admin users", issueType: "Feature", statusName: "In QA", statusCategory: "inprogress" },
-  "DEMO-2012": { title: "Timezone offset is wrong on booking reminders", issueType: "Bug", statusName: "Done", statusCategory: "done" },
+  "DEMO-13698": { title: "Support multi-region token exchange", issueType: "Feature", statusName: "In Progress", statusCategory: "inprogress", investmentCategory: "New Feature" },
+  "DEMO-13702": { title: "Bulk export of attendance records to CSV", issueType: "Story", statusName: "To Do", statusCategory: "todo", investmentCategory: null },
+  "DEMO-13655": { title: "Webhook retries with exponential backoff", issueType: "Feature", statusName: "Code Review", statusCategory: "inprogress", investmentCategory: "Feature Enhancement" },
+  "DEMO-2041": { title: "Invoice PDF shows the wrong tax total for NZ customers", issueType: "Bug", statusName: "In Progress", statusCategory: "inprogress", investmentCategory: "Defect" },
+  "DEMO-2057": { title: "Session expires early after a password reset", issueType: "Bug", statusName: "Ready for QA", statusCategory: "inprogress", investmentCategory: "Defect" },
+  "DEMO-2063": { title: "Fix duplicate enrolments for one family account", issueType: "Task", statusName: "In Progress", statusCategory: "inprogress", investmentCategory: null },
+  "DEMO-13610": { title: "Audit log filters for admin users", issueType: "Feature", statusName: "In QA", statusCategory: "inprogress", investmentCategory: "New Feature" },
+  "DEMO-2012": { title: "Timezone offset is wrong on booking reminders", issueType: "Bug", statusName: "Done", statusCategory: "done", investmentCategory: "Defect" },
 };
 
 export const DEMO_PRS: Record<string, DemoPr> = {
@@ -46,7 +53,7 @@ export const DEMO_PRS: Record<string, DemoPr> = {
 /** The preview response for a demo ref, or null if the ref is not demo data. */
 export function demoPreview(ref: string) {
   const jira = DEMO_JIRA[ref];
-  if (jira) return { ref, title: jira.title, issueType: jira.issueType };
+  if (jira) return { ref, title: jira.title, issueType: jira.issueType, investmentCategory: jira.investmentCategory };
   const pr = DEMO_PRS[ref];
   if (pr) {
     const [repo, num] = ref.split("#");

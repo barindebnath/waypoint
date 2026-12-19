@@ -37,7 +37,10 @@ management are session-only — you cannot and must not do them.
 ### Concepts
 
 - **Row**: one unit of work. One card = one row.
-- **Pipeline**: fixed left-to-right sequence of milestones for a row.
+- **Pipeline**: fixed left-to-right sequence of milestones for a row. Every
+  new row uses the one `standard` pipeline.
+- **Tag**: an optional label on a row: `feature`, `support` or `bau`. A row
+  can have zero, one or more tags. Tags do not change the pipeline.
 - **Milestone**: a phase (e.g. "Development"). Completes when all its
   sub-tasks are checked; the bar auto-advances.
 - **Sub-task**: a checkbox inside a milestone. You tick these as real events
@@ -55,30 +58,40 @@ management are session-only — you cannot and must not do them.
   want the row to be findable by.
 - **PR refs** are GitHub PRs (`owner/repo#123`). A row can have many. They are
   kept in their own list, `prRefs`, not in `secondaryRefs`.
-- **`origin`** (`support` | `product`) decides the pipeline family. Support
-  rows carry a **`subType`** (`bug` | `task`).
-- A row's pipeline is **immutable**. If a support task graduates into building
-  an L2 self-serve endpoint, or a support bug pivots into a feature: close
-  out the old row honestly and **create a new row** (new identity card,
-  optionally carrying the old ref as a secondary ref).
+- **`tags`** (`feature` | `support` | `bau`, any number) label the work.
+  They are optional, and you can change them at any time with
+  `PUT /rows/{ref}/tags`. Do not guess a tag: set one only when the user or
+  the card makes it clear.
+- A row's pipeline is **immutable**. Rows created before the single flow keep
+  their legacy pipeline (`support_full`, `support_light` or `feature`) until
+  they are done. Their `origin` and `subType` fields stay set; new rows have
+  `null` in both.
 
 ### Pipelines
 
 Fetch `/api/v1/pipelines` for live milestone/sub-task keys — never hardcode.
+Read the `pipelineKey` of a row before you tick: a legacy row has other keys.
 
-| Pipeline | Milestones | Default for | Notes |
-| :-- | :-- | :-- | :-- |
-| `support_full` | Triage & Setup → Development → QA & Review → Production & Close-out | `origin: support, subType: bug` | Fix ships through the full dev → prod flow |
-| `support_light` | Triage & Setup → Resolution → Close-out | `origin: support, subType: task` | DB-query / data-fix work with no branch/PR/deploy |
-| `feature` | Definition → Development → QA & Review → Production & Close | `origin: product` | Greenfield + enhancement work |
+| Pipeline | Milestones | Used by |
+| :-- | :-- | :-- |
+| `standard` | Triage & Setup → Development → QA & Review → Production & Close-out | Every new row |
+| `support_full` | Triage & Setup → Development → QA & Review → Production & Close-out | Legacy rows only (`legacy: true`) |
+| `support_light` | Triage & Setup → Resolution → Close-out | Legacy rows only (`legacy: true`) |
+| `feature` | Definition → Development → QA & Review → Production & Close | Legacy rows only (`legacy: true`) |
+
+**Investment category.** The Board highlights an open row when its Jira
+identity card has no investment category, because AutoTempo uses that field
+to choose the Tempo account. Tick `triage.investment_category` only after the
+field is set in Jira.
 
 ## When to act
 
 | Event | Action |
 | :-- | :-- |
-| User picks up a ZT support card | `POST /rows {identityRef: "ZT-1234", origin: "support", subType: "bug"\|"task"}` |
-| User picks up a product card | `POST /rows {identityRef: "OFF-5678", origin: "product"}` |
-| A dupe Bug is created in the team project | `POST /rows/ZT-1234/refs {action: "add", ref: "OFF-9999"}` + tick `triage.dupe_bug_created` |
+| User picks up a ZT support card | `POST /rows {identityRef: "ZT-1234", tags: ["support"]}` |
+| User picks up a product card | `POST /rows {identityRef: "OFF-5678", tags: ["feature"]}` (or no `tags` if the kind of work is not clear) |
+| User asks to tag or untag a row | `PUT /rows/{ref}/tags {tags: ["support", "bau"]}` — the list replaces all tags; `[]` removes them |
+| A dupe Bug is created in the team project | `POST /rows/ZT-1234/refs {action: "add", ref: "OFF-9999"}` (on a legacy `support_full` row, also tick `triage.dupe_bug_created`) |
 | A real world event happens (branch, commit, PR, deploy, comment…) | `POST /rows/{ref}/subtasks {milestone, subtask, checked: true}` |
 | Every sub-task in a milestone is done at once | `POST /rows/{ref}/subtasks {milestone, checked: true}` — omit `subtask` to atomically check all in one transaction |
 | You raise a PR | Add it as a PR ref: `POST /rows/{ref}/refs {action: "add", ref: "myrepo#123"}` |
@@ -98,11 +111,12 @@ All paths are prefixed with `/api/v1`.
 | Method | Path | Purpose | Body |
 | :-- | :-- | :-- | :-- |
 | GET | `/rows` | List rows (full milestone/sub-task state, and cached Jira/PR titles in `previews`, keyed by ref) | — |
-| POST | `/rows` | Create a row. A `repo#123` entry in `secondaryRefs` becomes a PR ref. | `{identityRef, origin, subType?, pipelineKey?, secondaryRefs?, identityUrl?}` |
+| POST | `/rows` | Create a row on the `standard` pipeline. A `repo#123` entry in `secondaryRefs` becomes a PR ref. The deprecated `origin` still works: without `tags`, `product` becomes `feature` and `support` becomes `support`. `subType` and `pipelineKey` are ignored. | `{identityRef, tags?, secondaryRefs?, identityUrl?}` |
 | GET | `/rows/{ref}` | Fetch one row by any of its refs | — |
 | DELETE | `/rows/{ref}` | Delete a row (rare — prefer completing it) | — |
 | POST | `/rows/{ref}/subtasks` | Tick a sub-task, or bulk-check every sub-task in a milestone | `{milestone, subtask?, checked}` |
 | POST | `/rows/{ref}/regress` | Clear a milestone + everything after | `{milestone}` |
+| PUT | `/rows/{ref}/tags` | Replace the tags of a row (labels only, the progress does not change) | `{tags: ("feature"\|"support"\|"bau")[]}` |
 | POST | `/rows/{ref}/refs` | Add or remove a ref. A `repo#123` ref changes the PR list. Other refs change the secondary refs. | `{action: "add"\|"remove", ref, url?}` |
 | POST | `/rows/{ref}/complete` | Fast-complete a row (all remaining sub-tasks checked) | — |
 | POST | `/rows/{ref}/wontfix` | Close a row as won't-fix (complete, sub-tasks left unchecked) | — |
@@ -112,7 +126,7 @@ All paths are prefixed with `/api/v1`.
 | POST | `/timesheet/{weekId}/submit` | Submit a fully-checked week | — |
 | POST | `/timesheet/{weekId}/unsubmit` | Reopen a submitted week | — |
 | POST | `/timesheet/autotempo` | Auto-log Tempo days from configured rules | `{dates?: ["YYYY-MM-DD"]}` |
-| GET | `/analytics?from&to` | Throughput, velocity delta, breakdown, loose ends | — |
+| GET | `/analytics?from&to&tag` | Throughput, velocity delta, breakdown by tag, loose ends. `tag` is `all` (default), `feature`, `support`, `bau` or `untagged`. A row with two tags counts under both. | — |
 | GET | `/me` | Caller identity + settings. Secrets are never returned — only `hasJiraApiToken`, `hasGithubPat`, `hasTempoApiToken`, `hasMsClientSecret`, `hasMsRefreshToken` | — |
 | PATCH | `/me` | Update settings. For a secret field, omit it or send `""` to keep the stored value, send a string to replace it, send `null` to clear it | `{timezone?, jiraBaseUrl?, jiraEmail?, jiraApiToken?, jiraAccountId?, githubBaseUrl?, githubPat?, githubDefaultOrg?, tempoApiToken?, msClientId?, msClientSecret?, msRefreshToken?, colorTheme?, fontTheme?, showTimesheet?, autoTempoDefaultRule?, autoTempoSkipDays?, autoTempoRules?, autoTempoScheduled?, tempoReviewerId?, tempoSubmitScheduled?}` |
 | GET | `/export` | Full JSON export of the user's data | — |

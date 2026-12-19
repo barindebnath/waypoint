@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { TAG_LABELS, type RowTag } from "@/lib/tags";
 
 /**
  * A small rounded pill. The pastel tones are solid with dark text, as in the reference design.
@@ -21,7 +22,8 @@ export type ChipTone =
   | "ghost"
   | "accent";
 
-const TONE: Record<ChipTone, string> = {
+/** The Tailwind classes of each tone. Toggle buttons use them for the "on" state. */
+export const CHIP_TONE_CLASS: Record<ChipTone, string> = {
   pink: "bg-chip-pink text-chip-ink",
   yellow: "bg-chip-yellow text-chip-ink",
   mint: "bg-chip-mint text-chip-ink",
@@ -54,7 +56,7 @@ export function Chip({
   return (
     <span
       title={title}
-      className={`inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium leading-none whitespace-nowrap ${TONE[tone]} ${className}`}
+      className={`inline-flex h-6 max-w-full items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium leading-none whitespace-nowrap ${CHIP_TONE_CLASS[tone]} ${className}`}
     >
       {icon}
       <span className="truncate">{children}</span>
@@ -63,18 +65,24 @@ export function Chip({
 }
 
 /**
- * The look of each pipeline, used by the card pill, the dot in the sidebar and the Board filter.
- * The key is the pipeline key from the engine.
+ * The look of each tag, used by the card pills, the dot in the sidebar, the Board filter and Analytics.
+ * `color` is the CSS colour for charts.
  */
-export const PIPELINE_STYLE: Record<string, { label: string; tone: ChipTone; dot: string }> = {
-  support_full: { label: "Support", tone: "yellow", dot: "bg-support" },
-  support_light: { label: "Support light", tone: "aqua", dot: "bg-support-light" },
-  feature: { label: "Product", tone: "lilac", dot: "bg-product" },
+export const TAG_STYLE: Record<RowTag, { label: string; tone: ChipTone; dot: string; color: string }> = {
+  feature: { label: TAG_LABELS.feature, tone: "lilac", dot: "bg-product", color: "var(--product)" },
+  support: { label: TAG_LABELS.support, tone: "yellow", dot: "bg-support", color: "var(--support)" },
+  bau: { label: TAG_LABELS.bau, tone: "aqua", dot: "bg-support-light", color: "var(--support-light)" },
 };
 
-/** The text of the pipeline pill on a card: the pipeline and the sub-type, for example "Support · Bug". */
-export function pipelineChipText(row: { pipelineKey: string; pipelineLabel: string; subType: "bug" | "task" | null }): string {
-  const base = PIPELINE_STYLE[row.pipelineKey]?.label ?? row.pipelineLabel;
-  if (!row.subType) return base;
-  return `${base} · ${row.subType === "bug" ? "Bug" : "Task"}`;
+/** One pill for each tag of a row. A row with no tag shows nothing. */
+export function TagChips({ tags }: { tags: readonly RowTag[] }) {
+  return (
+    <>
+      {tags.map((t) => (
+        <Chip key={t} tone={TAG_STYLE[t].tone}>
+          {TAG_STYLE[t].label}
+        </Chip>
+      ))}
+    </>
+  );
 }

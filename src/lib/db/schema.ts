@@ -11,6 +11,7 @@ import {
   index,
 } from "drizzle-orm/pg-core";
 import type { GithubPrPreview } from "../github";
+import type { RowTag } from "../tags";
 
 /* ------------------------------------------------------------------ */
 /* Better Auth tables (user, session, account, verification, apikey)  */
@@ -175,6 +176,11 @@ export type PreviewPayload = {
   ref: string;
   title: string | null;
   issueType?: string | null;
+  /**
+   * The Jira investment category of the card. Null: Jira returned no value.
+   * Absent: the preview is older than this field, so the value is not known.
+   */
+  investmentCategory?: string | null;
   pr?: GithubPrPreview | null;
 };
 
@@ -215,13 +221,17 @@ export const ticketRow = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
-    origin: text("origin", { enum: ["support", "product"] }).notNull(),
+    /** Legacy: set only on rows created before the single flow (2026-12-18). New rows have null. */
+    origin: text("origin", { enum: ["support", "product"] }),
+    /** Legacy: the Bug / Task label of an older Support row. New rows have null. */
     subType: text("sub_type", { enum: ["bug", "task"] }),
-    /** Immutable after creation — pivots/promotions are new rows, never a switch. */
+    /** Immutable after creation. New rows use `standard`; the other keys are legacy pipelines. */
     pipelineKey: text("pipeline_key", {
-      enum: ["support_full", "support_light", "feature"],
+      enum: ["standard", "support_full", "support_light", "feature"],
     }).notNull(),
-    /** The row's identity: ZT card for support rows, OFF/PES card for product rows. Normalized uppercase. */
+    /** Optional labels (Feature, Support, BAU). Zero or more, in the order of ROW_TAGS. Editable at any time. */
+    tags: jsonb("tags").$type<RowTag[]>().notNull().default([]),
+    /** The row's identity: the one card ref that names the row (for example ZT-xxx, OFF-xxx or PES-xxx). Normalized uppercase. */
     identityRef: text("identity_ref").notNull(),
     /** Secondary pills: dupe project card, Jira refs, pivot back-references. May repeat across rows. */
     secondaryRefs: jsonb("secondary_refs").$type<ExternalRef[]>().notNull().default([]),

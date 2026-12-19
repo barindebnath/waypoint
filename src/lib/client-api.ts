@@ -4,6 +4,7 @@ import type { EnrichedRowView } from "./links";
 import type { MonthView, WeekView } from "./timesheet";
 import type { PipelineDef, PipelineKey } from "./pipelines";
 import type { GithubPrPreview } from "./github";
+import type { RowTag } from "./tags";
 
 import type { AutoTempoResult, AutoTempoDaySummary, AutoTempoWorklogItem } from "./timesheet-shared";
 
@@ -25,10 +26,14 @@ export interface AnalyticsRange {
   days: number;
 }
 
-export type AnalyticsOrigin = "all" | "support_bug" | "support_task" | "product";
+/** A tag bucket in analytics: one of the tags, or "untagged" for a row with no tag. */
+export type AnalyticsTagKey = RowTag | "untagged";
+
+/** The analytics filter: all rows, the rows with one tag, or the rows with no tag. */
+export type AnalyticsTagFilter = "all" | AnalyticsTagKey;
 
 export interface AnalyticsFilter {
-  origin: AnalyticsOrigin;
+  tag: AnalyticsTagFilter;
 }
 
 export interface AnalyticsVelocity {
@@ -53,8 +58,7 @@ export interface AnalyticsLeadTime {
 
 export interface AnalyticsWipAgingItem {
   identityRef: string;
-  origin: "support" | "product";
-  subType: "bug" | "task" | null;
+  tags: RowTag[];
   currentMilestone: string | null;
   ageDays: number;
   isStalled: boolean;
@@ -81,18 +85,17 @@ export interface AnalyticsStageDwellTime {
   isBottleneck: boolean;
 }
 
+/** Completions per tag. A row with two tags counts under both, so the sum can be more than `count`. */
+export type AnalyticsTagCounts = Record<AnalyticsTagKey, number>;
+
 export interface AnalyticsThroughputBucket {
   bucket: string;
   count: number;
-  supportBugCount: number;
-  supportTaskCount: number;
-  productCount: number;
+  byTag: AnalyticsTagCounts;
 }
 
-export interface AnalyticsBreakdown {
-  support_bug: number;
-  support_task: number;
-  product: number;
+/** `total` is the number of rows. A row with two tags counts under both tags. */
+export interface AnalyticsBreakdown extends AnalyticsTagCounts {
   total: number;
 }
 
@@ -139,12 +142,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   rows: () => request<{ rows: EnrichedRowView[] }>("/api/v1/rows"),
-  createRow: (input: {
-    identityRef: string;
-    origin: "support" | "product";
-    subType?: "bug" | "task" | null;
-    pipelineKey?: PipelineKey;
-  }) => request<{ row: EnrichedRowView }>("/api/v1/rows", { method: "POST", body: JSON.stringify(input) }),
+  createRow: (input: { identityRef: string; tags?: RowTag[] }) => request<{ row: EnrichedRowView }>("/api/v1/rows", { method: "POST", body: JSON.stringify(input) }),
   setSubtask: (ref: string, milestone: string, subtask: string, checked: boolean) =>
     request<{ row: EnrichedRowView }>(`/api/v1/rows/${encodeURIComponent(ref)}/subtasks`, {
       method: "POST",
@@ -164,6 +162,11 @@ export const api = {
     request<{ row: EnrichedRowView }>(`/api/v1/rows/${encodeURIComponent(ref)}/refs`, {
       method: "POST",
       body: JSON.stringify({ action, ...target }),
+    }),
+  setTags: (ref: string, tags: RowTag[]) =>
+    request<{ row: EnrichedRowView }>(`/api/v1/rows/${encodeURIComponent(ref)}/tags`, {
+      method: "PUT",
+      body: JSON.stringify({ tags }),
     }),
   deleteRow: (ref: string) =>
     request<{ ok: true }>(`/api/v1/rows/${encodeURIComponent(ref)}`, { method: "DELETE" }),
@@ -243,10 +246,17 @@ export const api = {
       "/api/v1/integrations/sync",
       { method: "POST" }
     ),
-  analytics: (from: string, to: string, origin = "all") =>
-    request<AnalyticsData>(`/api/v1/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&origin=${encodeURIComponent(origin)}`),
+  analytics: (from: string, to: string, tag: AnalyticsTagFilter = "all") =>
+    request<AnalyticsData>(`/api/v1/analytics?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&tag=${encodeURIComponent(tag)}`),
   previewRef: (ref: string) =>
-    request<{ ref: string; title: string | null; issueType?: string | null; pr?: GithubPrPreview | null }>(
+    request<{
+      ref: string;
+      title: string | null;
+      issueType?: string | null;
+      /** Jira cards only. Null: the card has no investment category. Absent: not known. */
+      investmentCategory?: string | null;
+      pr?: GithubPrPreview | null;
+    }>(
       `/api/v1/integrations/preview?ref=${encodeURIComponent(ref)}`
     ),
   deleteAccount: () =>

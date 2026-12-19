@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { BoardCard } from "@/components/board-card";
 import { StaticPreviewProvider } from "@/components/pr-block";
-import { PIPELINE_STYLE } from "@/components/chip";
+import { TAG_STYLE } from "@/components/chip";
+import { ROW_TAGS } from "@/lib/tags";
 import {
   BoardIcon,
   BookIcon,
@@ -86,13 +87,13 @@ export function BoardShowcase() {
   const columns = COLUMNS.map((c) => ({ ...c, rows: [] as EnrichedRowView[] }));
   for (const r of rows) columns[columnIndex(r)].rows.push(r);
 
-  // The filter of the Board header: all cards, then one filter for each pipeline.
+  // The filter of the Board header: all cards, then one filter for each tag.
   const filters = [
     { label: "All", dot: undefined as string | undefined, count: rows.length },
-    ...Object.entries(PIPELINE_STYLE).map(([key, p]) => ({
-      label: p.label,
-      dot: p.dot as string | undefined,
-      count: rows.filter((r) => r.pipelineKey === key).length,
+    ...ROW_TAGS.map((tag) => ({
+      label: TAG_STYLE[tag].label,
+      dot: TAG_STYLE[tag].dot as string | undefined,
+      count: rows.filter((r) => r.tags.includes(tag)).length,
     })),
   ];
 
@@ -145,7 +146,7 @@ export function BoardShowcase() {
               </div>
             </div>
 
-            {/* Filter by pipeline. It shows from the lg size. */}
+            {/* Filter by tag. It shows from the lg size. */}
             <div className="hidden items-center gap-1 rounded-full bg-surface p-1 lg:flex">
               {filters.map((f, i) => (
                 <span
